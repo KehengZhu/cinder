@@ -17,7 +17,8 @@ const SORTS: (Sort & { key: Key })[] = [
   { key: 'sortYear', sortBy: 'PremiereDate,SortName', sortOrder: 'Descending' }, { key: 'sortRating', sortBy: 'CommunityRating,SortName', sortOrder: 'Descending' },
 ]
 
-export default function Library(p: { view: Item; onScroll?: (y: number) => void }) {
+/** Picks says whether the page opens with recommendations. They come from all libraries, so one of several has none. */
+export default function Library(p: { view: Item; picks?: boolean; onScroll?: (y: number) => void }) {
   let el!: HTMLDivElement
   const [sort, setSort] = createSignal(SORTS[0])
   const [items, setItems] = createSignal<Item[]>([])
@@ -27,8 +28,8 @@ export default function Library(p: { view: Item; onScroll?: (y: number) => void 
   let busy = false, job = 0, got = 0
   const shown = useContext(Shown)
 
-  // Movies and shows open with rows of recommendations. Their place is held while the first are looked up.
-  const kind = p.view.CollectionType === 'movies' ? 'Movie' : p.view.CollectionType === 'tvshows' ? 'Series' : undefined
+  // The place of the recommendations is held while the first are looked up.
+  const kind = !p.picks ? undefined : p.view.CollectionType === 'movies' ? 'Movie' : p.view.CollectionType === 'tvshows' ? 'Series' : undefined
   const rowTitle = (r: RecRow) => (r.because ? t(r.because.liked ? 'becauseLiked' : 'becauseWatched', r.because.name) : t(r.key === 'trending' ? 'trending' : r.key === 'genres' ? 'byGenre' : r.key === 'new' ? (kind === 'Series' ? 'newShows' : 'newReleases') : 'topRated'))
   const [found, setFound] = createSignal<RecRow[]>(kind ? rowsFor(kind) : [])
   const recs = createMemo(() => found().map((r): Row => ({ key: r.key, title: rowTitle(r), items: r.items, tabs: r.genres?.map((g) => ({ key: g.key, name: t(GENRE_NAMES[g.key]), items: g.items })) })))

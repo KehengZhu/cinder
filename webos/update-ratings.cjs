@@ -4,7 +4,7 @@
 // The old file stays unless the new one is complete.
 const fs = require('fs'), https = require('https'), readline = require('readline'), zlib = require('zlib')
 
-const SOURCE = 'https://datasets.imdbws.com/title.ratings.tsv.gz', MIN_VOTES = 50, FEWEST_TITLES = 300000
+const SOURCE = 'https://datasets.imdbws.com/title.ratings.tsv.gz', MIN_VOTES = 50, WELL_KNOWN = 5000, FEWEST_TITLES = 300000
 const out = process.argv[2], part = `${out}.part`
 
 const get = () => new Promise((resolve, reject) => {
@@ -16,19 +16,19 @@ const get = () => new Promise((resolve, reject) => {
 async function main() {
   const r = await get(), text = r.pipe(zlib.createGunzip())
   const broken = new Promise((_, reject) => { r.on('error', reject); r.on('aborted', () => reject(new Error('Connection lost'))); text.on('error', reject) })
-  // Each title is one number, id x 1000 + rating x 10, which sorts by id.
+  // Each title is one number, id x 1000 + mark, which sorts by id. The mark is rating x 10, and 128 more for a well-known title.
   let rows = new Float64Array(1 << 20), n = 0
   await Promise.race([broken, (async () => {
     for await (const line of readline.createInterface({ input: text, crlfDelay: Infinity })) {
       const [id, rating, votes] = line.split('\t')
       if (!(+votes >= MIN_VOTES)) continue
       if (n === rows.length) { const more = new Float64Array(n * 2); more.set(rows); rows = more }
-      rows[n++] = +id.slice(2) * 1000 + Math.round(+rating * 10)
+      rows[n++] = +id.slice(2) * 1000 + Math.round(+rating * 10) + (+votes >= WELL_KNOWN ? 128 : 0)
     }
   })()])
   if (n < FEWEST_TITLES) throw new Error(`Only ${n} titles`)
   rows = rows.subarray(0, n).sort()
-  // Ids as steps from the one before (7 bits a byte, low bits first), each followed by rating x 10.
+  // Ids as steps from the one before (7 bits a byte, low bits first), each followed by the mark.
   const bytes = Buffer.alloc(n * 6)
   let k = 0, last = 0
   for (const row of rows) {

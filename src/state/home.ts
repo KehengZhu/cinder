@@ -7,19 +7,19 @@ import type { Item } from '../api/types'
 import { identity, merge } from '../api/versions'
 import { server, session, settings } from './app'
 import { steady } from './cache'
-import { rating, ratingsIn } from './ratings'
-import { candidates, day, describe, ENOUGH, isFull, pool, read, SHOWN, today, user, write } from './recommend'
+import { rating, ratingsIn, wellKnown } from './ratings'
+import { candidates, day, describe, ENOUGH, isFull, looking, onLists, pool, read, SHOWN, today, user, write } from './recommend'
 
 const KEY = 'cinder.home', KINDS: ChartKind[] = ['Movie', 'Series']
 const SEEDS = 3, LIKED_SEEDS = 2, FEW = 5, WORTH = 7, PASSABLE = 6, RECENT = 2 * 365 * 86_400_000, ADDED_AGAIN = 6 * 3_600_000
-interface Kept { user: string; seeds: string; addedAt: number; forYou: Item[]; added: Item[]; saved: Item[] }
+interface Kept { user: string; seeds: string; newAt: number; forYou: Item[]; added: Item[]; saved: Item[] }
 
 let kept: Kept | undefined
 const [version, setVersion] = createSignal(0)
 export { version as homeVersion }
 const load = () => { if (kept?.user !== user()) { const k = read<Kept>(KEY); kept = k?.user === user() ? k : undefined } return kept }
 function save(part: Partial<Kept>) {
-  const old = load(), now: Kept = { user: user(), seeds: '', addedAt: 0, forYou: [], added: [], saved: [], ...old, ...part }
+  const old = load(), now: Kept = { user: user(), seeds: '', newAt: 0, forYou: [], added: [], saved: [], ...old, ...part }
   for (const k of ['forYou', 'added', 'saved'] as const) if (old && part[k]) now[k] = steady(old[k], part[k])
   if (old && (Object.keys(now) as (keyof Kept)[]).every((k) => now[k] === old[k])) return
   kept = now
@@ -39,12 +39,14 @@ async function shownAs(list: Item[], copies: Item[]): Promise<Item[]> {
   return list.flatMap((i) => full.get(i.Id) ?? [])
 }
 
-/** What was added lately in all libraries, only what is new and good. With too little of that, simply the latest. */
+/** What was added lately in all libraries and many people know: what is new and good, or, with too little of that, whatever its age and rating. */
 async function added() {
   const all = (await Promise.all(KINDS.map((k) => server().added(k)))).flat().sort((a, b) => Date.parse(b.DateCreated ?? '') - Date.parse(a.DateCreated ?? ''))
-  const taken = new Set([...load()?.forYou ?? [], ...today()].map(identity)), titles = merge(all).filter((i) => !begun(i))
-  const good = titles.filter((i) => { const age = Date.now() - Date.parse(i.PremiereDate ?? ''); return age >= 0 && age < RECENT && (rating(i) ?? 0) >= WORTH && !taken.has(identity(i)) })
-  save({ added: await shownAs((good.length >= ENOUGH ? good : titles).slice(0, SHOWN), all), addedAt: Date.now() })
+  const taken = new Set([...load()?.forYou ?? [], ...today()].map(identity)), listed = onLists()
+  const known = merge(all).filter((i) => !begun(i) && !taken.has(identity(i)) && (wellKnown(i) || listed(i)))
+  const good = known.filter((i) => { const age = Date.now() - Date.parse(i.PremiereDate ?? ''); return age >= 0 && age < RECENT && (rating(i) ?? 0) >= WORTH })
+  const list = good.length >= ENOUGH ? good : known
+  save({ added: list.length < ENOUGH ? [] : await shownAs(list.slice(0, SHOWN), all), newAt: Date.now() })
 }
 
 /** What goes with several of the titles last watched, and with some favorites, each with its reason. */
@@ -75,8 +77,6 @@ export function refreshHome(): Promise<void> {
     if (!session()) return
     await ratingsIn
     const who = user(), same = () => who === user(), quietly = (f: () => Promise<unknown>) => (same() ? f().catch(() => {}) : undefined)
-    // The very first time, what was added lately comes first: it needs nothing but the server.
-    if (!load()) await quietly(added)
     let liked: Item[] = []
     await quietly(async () => {
       liked = merge((await server().library({ favorites: true, types: 'Movie,Series', start: 0, limit: 60, sortBy: 'DateCreated,SortName', sortOrder: 'Descending' })).Items)
@@ -84,7 +84,8 @@ export function refreshHome(): Promise<void> {
       if (same()) save({ saved: waiting.length < FEW ? [] : await shownAs(waiting, []) })
     })
     await quietly(() => forYou(liked))
-    if (Date.now() - (load()?.addedAt ?? 0) > ADDED_AGAIN) await quietly(added)
+    // This one needs the popular lists, so the very first time it waits for them.
+    if (!looking() && Date.now() - (load()?.newAt ?? 0) > ADDED_AGAIN) await quietly(added)
   })().finally(() => { running = undefined }))
 }
 
@@ -119,7 +120,7 @@ export function continued(resume: Item[], next: Item[]): Item[] {
 }
 
 /** Whether every row has been worked out once. Until then more may follow within moments. */
-export const isHomeFull = () => { const k = load(); return isFull() && !!k?.seeds && !!k.addedAt }
+export const isHomeFull = () => { const k = load(); return isFull() && !!k?.seeds && !!k.newAt }
 export interface HomeRow { key: 'forYou' | 'top' | 'added' | 'moods' | 'saved'; items: Item[]; moods?: { key: Mood; items: Item[] }[] }
 /** The rows as they are now, from the top. */
 export const homeRows = (): HomeRow[] => untrack(() => {

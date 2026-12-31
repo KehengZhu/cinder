@@ -61,11 +61,12 @@ export function keepRatingsFresh() {
   setInterval(() => void update(), HOUR)
 }
 
-function imdb(i: Item): number | undefined {
+/** What the table has for a title: ten times the rating, and 128 more if many people voted. */
+function mark(i: Item): number | undefined {
   const id = Number(Object.entries(i.ProviderIds ?? {}).find(([k]) => k.toLowerCase() === 'imdb')?.[1]?.match(/^tt(\d+)$/)?.[1])
   if (!id) return
   let a = 0, b = ids.length - 1
-  while (a <= b) { const m = (a + b) >> 1; if (ids[m] === id) return marks[m] / 10; if (ids[m] < id) a = m + 1; else b = m - 1 }
+  while (a <= b) { const m = (a + b) >> 1; if (ids[m] === id) return marks[m]; if (ids[m] < id) a = m + 1; else b = m - 1 }
 }
 
 /** The rating to show, or nothing when none can be trusted. Empty until the table is in. */
@@ -73,5 +74,9 @@ export function rating(i: Item): number | undefined {
   if (!ready()) return
   version()
   const r = i.CommunityRating
-  return imdb(i) ?? (r && !Number.isInteger(r) && r >= 3 && r < 9.5 ? r : undefined)
+  const m = mark(i)
+  return m ? (m & 127) / 10 : (r && !Number.isInteger(r) && r >= 3 && r < 9.5 ? r : undefined)
 }
+
+/** Whether thousands of people rated it on IMDb. */
+export const wellKnown = (i: Item) => (mark(i) ?? 0) > 127

@@ -213,5 +213,11 @@ export function today(): Item[] {
   const [films, shows] = KINDS.map((k) => r[k].trending ?? [])
   return merge(ranked.length >= TOP ? ranked : Array.from({ length: SHOWN }, (_, n) => [films[n], shows[n]]).flat().filter(Boolean)).slice(0, TOP)
 }
+/** Says of a title whether it is on any of the lists. */
+export function onLists(): (i: Item) => boolean {
+  const charts = read<KeptLists>(LISTS_KEY)?.charts, known = (kind: ChartKind) => new Set(Object.values(charts?.[kind] ?? {}).flat().flatMap((x) => [x.imdb, x.tmdb && `tmdb.${x.tmdb}`]))
+  const by = { Movie: known('Movie'), Series: known('Series') }
+  return (i) => { const p = ids(i), s = by[i.Type as ChartKind]; return !!s && ((!!p.imdb && s.has(p.imdb)) || (!!p.tmdb && s.has(`tmdb.${p.tmdb}`))) }
+}
 /** Whether all rows have been worked out once. Until then more may follow within moments. */
 export const isFull = () => !!load()?.full

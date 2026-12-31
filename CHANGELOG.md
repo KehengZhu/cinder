@@ -2,6 +2,16 @@
 
 Versions follow [Semantic Versioning](https://semver.org/).
 
+## 0.4.1 - 2026-12-31
+
+### Changed
+
+- Just Added leaves out obscure titles. A title needs thousands of ratings on IMDb or a place on one of the popular lists.
+
+### Fixed
+
+- Opening a library shows its own titles. Since 0.3.0 it opened with recommendations from all libraries, so Apple TV, for example, looked like TV Shows.
+
 ## 0.4.0 - 2026-12-31
 
 ### Added

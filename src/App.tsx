@@ -39,7 +39,8 @@ function Shell() {
   // With a handful of libraries each is a tab. With more, movies and shows are pooled and the rest sit one step away.
   const many = () => (views()?.length ?? 0) > MAX_LIBRARY_TABS
   const pooled = createMemo<Item[]>(() => [{ Id: '', Name: t('movies'), Type: 'All', CollectionType: 'movies' }, { Id: '', Name: t('shows'), Type: 'All', CollectionType: 'tvshows' }])
-  const tabs = createMemo(() => many() ? [{ id: 'all-movies', view: pooled()[0] }, { id: 'all-shows', view: pooled()[1] }] : (views() ?? []).map((v) => ({ id: v.Id, view: v })))
+  const tabs = createMemo(() => many() ? [{ id: 'all-movies', view: pooled()[0], picks: true }, { id: 'all-shows', view: pooled()[1], picks: true }]
+    : (views() ?? []).map((v, _, l) => ({ id: v.Id, view: v, picks: l.filter((x) => x.CollectionType === v.CollectionType).length === 1 })))
   const favorites = createMemo<Item>(() => ({ Id: '', Name: t('favorites'), Type: FAVORITES }))
   // Home, Libraries and the library tabs stay built and only hide, so switching between them builds, loads and lays out nothing.
   const [built, setBuilt] = createSignal<ReadonlySet<string>>(new Set())
@@ -124,7 +125,7 @@ function Shell() {
         </nav>
         <div class="page" ref={page}>
         <Pane id="home"><Home /></Pane>
-        <For each={tabs()}>{(x) => <Show when={built().has(x.id)}><Pane id={x.id}><Library view={x.view} onScroll={(y) => setScrolled(y > 0)} /></Pane></Show>}</For>
+        <For each={tabs()}>{(x) => <Show when={built().has(x.id)}><Pane id={x.id}><Library view={x.view} picks={x.picks} onScroll={(y) => setScrolled(y > 0)} /></Pane></Show>}</For>
         <Show when={many() && built().has('libraries')}><Pane id="libraries"><Libraries views={views() ?? []} onScroll={(y) => setScrolled(y > 0)} /></Pane></Show>
         <Switch>
           <Match when={tab() === 'search'}><Search onScroll={(y) => setScrolled(y > 0)} /></Match>
