@@ -86,7 +86,7 @@ nav.away { transform: translateY(-120px); opacity: 0; }
 .blank { position: absolute; inset: 0; padding: 22px; display: flex; align-items: flex-end; font-size: 25px; line-height: 1.25; font-weight: 600; color: var(--text-3); overflow: hidden; }
 .rank { position: absolute; left: -136px; top: 100px; font-size: 270px; line-height: 1; font-weight: 700; letter-spacing: -.08em; color: #17171b; -webkit-text-stroke: 5px rgba(255,255,255,.62); }
 .rank.two { left: -132px; top: 152px; font-size: 200px; letter-spacing: -.14em; }
-.name { position: absolute; inset: 0; padding: 0 26px 20px; display: flex; align-items: flex-end; border-radius: inherit; background: linear-gradient(to top, rgba(8,8,10,.86), rgba(8,8,10,.18) 62%, rgba(8,8,10,.06)); font-size: 36px; line-height: 46px; font-weight: 650; }
+.art .name { position: absolute; inset: 0; padding: 0 26px 20px; display: flex; align-items: flex-end; border-radius: inherit; background: linear-gradient(to top, rgba(8,8,10,.86), rgba(8,8,10,.18) 62%, rgba(8,8,10,.06)); font-size: 36px; line-height: 46px; font-weight: 650; }
 .card:focus { z-index: 2; }
 .card:focus .art { transform: scale(1.07); }
 .card:focus .art::after { opacity: 1; }
@@ -108,10 +108,10 @@ nav.away { transform: translateY(-120px); opacity: 0; }
 .pill .left { width: 84px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.3); overflow: hidden; }
 .pill:focus .left { background: rgba(0,0,0,.2); } .pill:focus .left i { background: #0b0b0d; }
 .pill.version { padding: 0 32px 0 26px; font-size: 27px; }
-.disc { position: relative; width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; background: var(--fill); transition: transform var(--move), background-color 160ms, color 160ms; }
-.disc:focus { background: #fff; color: #0b0b0d; transform: scale(1.08); }
-.disc em { position: absolute; justify-self: start; align-self: start; top: 88px; left: 50%; transform: translateX(-50%); font-size: 24px; color: var(--text-2); white-space: nowrap; opacity: 0; transition: opacity 160ms; }
-.disc:focus em { opacity: 1; }
+.actions .disc { position: relative; width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; background: var(--fill); transition: transform var(--move), background-color 160ms, color 160ms; }
+.actions .disc:focus { background: #fff; color: #0b0b0d; transform: scale(1.08); }
+.actions .disc em { position: absolute; justify-self: start; align-self: start; top: 88px; left: 50%; transform: translateX(-50%); font-size: 24px; color: var(--text-2); white-space: nowrap; opacity: 0; transition: opacity 160ms; }
+.actions .disc:focus em { opacity: 1; }
 .seasons { padding: 0 var(--edge); margin-bottom: 28px; }
 .episodes h2 { padding: 0 var(--edge); }
 .cast { display: flex; gap: 34px; }
@@ -142,7 +142,7 @@ nav.away { transform: translateY(-120px); opacity: 0; }
 .heading.later { opacity: 0; }
 /* The rows slide under the text above them. Those far from the one in use are neither laid out nor painted. */
 .recs { position: absolute; inset: 520px 0 auto; height: 560px; overflow: hidden; }
-.rail { position: absolute; inset: 14px 0 auto; transition: transform var(--move); will-change: transform; }
+.recs .rail { position: absolute; inset: 14px 0 auto; transition: transform var(--move); will-change: transform; }
 .rec { position: absolute; left: 0; top: 0; width: 1920px; height: 478px; contain: layout style; }
 .rec.far { content-visibility: auto; contain-intrinsic-size: 1920px 478px; }
 .rec .head { height: 60px; margin-bottom: 24px; padding: 0 var(--edge); display: flex; align-items: center; gap: 30px; }
@@ -171,12 +171,12 @@ nav.away { transform: translateY(-120px); opacity: 0; }
 .field:focus { background: #fff; color: #0b0b0d; transform: scale(1.015); } .field:focus input::placeholder { color: rgba(0,0,0,.5); }
 .field:focus-within:not(:focus) { background: rgba(255,255,255,.22); }
 .settings .inner { width: 1100px; margin: 0 auto; padding: 170px 0 70px; }
-.lines { margin-top: 32px; display: flex; flex-direction: column; gap: 8px; }
+.settings .lines { margin-top: 32px; display: flex; flex-direction: column; gap: 8px; }
 .line { min-height: 96px; padding: 14px 34px; border-radius: 22px; display: flex; align-items: center; justify-content: space-between; gap: 40px; transition: transform var(--move), background-color 160ms, color 160ms; }
 .line b, .line span { display: block; } .line b { font-size: 30px; } .line span { font-size: 24px; color: var(--text-3); } .line em { color: var(--text-2); }
 .line:focus { background: #fff; color: #0b0b0d; transform: scale(1.02); } .line:focus span, .line:focus em { color: rgba(0,0,0,.6); }
 
-.lines .field { height: 96px; border-radius: 22px; }
+.settings .lines .field { height: 96px; border-radius: 22px; }
 .tmdb { display: flex; align-items: center; gap: 20px; margin: 30px 34px 0; font-size: 22px; color: var(--text-3); }
 .tmdb img { height: 40px; }
 .about { margin-top: 48px; }

@@ -23,7 +23,12 @@
 .player .waiting { position: absolute; left: 0; right: 0; bottom: 84px; text-align: center; font-size: 26px; color: var(--text-2); text-shadow: 0 1px 6px #000; }
 .player.full .waiting { transform: translateY(-206px); }
 .player.full .lines { transform: translateY(-206px); }
-.player.peek .lines { transform: translateY(-76px); }
+/* Clear of the time over the bar as well. */
+.player.peek .lines, .player.peek .waiting { transform: translateY(-124px); }
+/* The card for the next episode reaches under long subtitles, so they go above it. */
+.player.near .lines { transform: translateY(-190px); }
+.player.near.full .lines { transform: translateY(-424px); }
+.player.near.peek .lines { transform: translateY(-314px); }
 
 .player .osd { position: absolute; left: 80px; right: 80px; bottom: 56px; }
 .player .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 64px; margin-bottom: 26px; opacity: 0; transform: translateY(16px); transition: opacity 260ms var(--ease), transform 380ms var(--ease); will-change: transform, opacity; }
@@ -33,7 +38,7 @@
 .player .name p { margin: 8px 0 0; font-size: 28px; line-height: 1.3; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .player .buttons { display: flex; gap: 14px; flex: none; }
-.player .disc { position: relative; width: 76px; height: 76px; display: grid; place-items: center; color: var(--text); transition: transform 260ms var(--ease); }
+.player .disc { position: relative; width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; background: var(--fill); color: var(--text); transition: transform 260ms var(--ease); }
 .player .disc::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: #fff; opacity: 0; transform: scale(.8); transition: opacity 180ms var(--ease), transform 260ms var(--ease); }
 .player .disc .icon { position: relative; width: 38px; height: 38px; }
 .player .disc b { position: relative; font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
@@ -64,7 +69,7 @@
 
 .player .prompts { position: absolute; right: 80px; bottom: 84px; display: flex; gap: 24px; align-items: flex-end; transition: transform 320ms var(--ease); }
 .player.full .prompts { transform: translateY(-236px); }
-.player.peek .prompts { transform: translateY(-76px); }
+.player.peek .prompts { transform: translateY(-124px); }
 .player .skip, .player .answer { height: 76px; padding: 0 40px; border-radius: 38px; display: flex; align-items: center; font-size: 28px; font-weight: 600; background: rgba(44, 44, 48, .88); color: var(--text); transition: transform 260ms var(--ease); }
 .player .skip:focus, .player .answer:focus { background: #fff; color: #0b0b0d; transform: scale(1.05); }
 .player .upnext { display: flex; align-items: center; gap: 28px; width: 640px; padding: 16px; border-radius: 24px; background: rgba(32, 32, 36, .92); transition: transform 260ms var(--ease); }
@@ -86,7 +91,6 @@
 .player .problem p { margin: 20px 0 44px; max-width: 1100px; font-size: 32px; line-height: 1.45; color: var(--text-2); }
 .player .answers { display: flex; gap: 20px; }
 
-/* Labels sit above the buttons, clear of the scrubber. Subtitles stay above the gradient at full white. */
-.player .disc em { top: -46px; }
-.player .lines { z-index: 2; }
+/* Subtitles stay above the gradient at full white. */
+.player .lines, .player .waiting { z-index: 2; }
 .player .menu { bottom: 282px; }

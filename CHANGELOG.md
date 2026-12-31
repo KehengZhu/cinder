@@ -2,6 +2,17 @@
 
 Versions follow [Semantic Versioning](https://semver.org/).
 
+## 0.5.2 - 2026-12-31
+
+### Fixed
+
+- The player's controls: the title and episode are on two lines again, the buttons are back on the right, and no dark band lies behind them. This was broken since 0.4.0.
+- The name of a button is centered above it.
+- Long subtitles no longer run into the card for the next episode, and subtitles no longer run into the time shown while seeking.
+- "Loading subtitles" no longer lies on the seek bar.
+- The seek bar no longer jumps back for a moment when a seek ends.
+- With subtitles in two languages, the Chinese line stays in place when the English one comes or goes.
+
 ## 0.5.1 - 2026-12-31
 
 ### Changed

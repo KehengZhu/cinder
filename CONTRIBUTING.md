@@ -42,6 +42,7 @@ IMDb's data is for personal use only. Never publish a package built with `npm ru
 
 - Try the change with the arrow keys alone, and on a TV if you can. Say in the pull request which you did.
 - Smooth movement matters most. Avoid layout work while focus moves, and large see-through layers.
+- `src/styles/global.css` reaches every page, the player too. Name the page in a rule that is meant for one, such as `.settings .lines`.
 - Put off what can wait with `whenCalm()` from `src/ui/calm.ts`. It runs once nothing moves.
 - A page that is built but does not show carries `data-off`. It is see-through rather than hidden, so that the TV keeps what it painted. `src/ui/Pane.tsx` says which pages may do so.
 - Add text to both languages in `src/state/i18n.ts`.

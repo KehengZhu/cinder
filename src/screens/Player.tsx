@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js'
+import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js'
 import type { Item, MediaSource, MediaStream } from '../api/types'
 import { remember } from '../api/versions'
 import { focus, isBack, KEY, onKeys } from '../nav/focus'
@@ -352,7 +352,8 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
     ev('pause', () => { setPaused(true); if (!video.ended) void report('progress') })
     ev('waiting', () => setBusy(true))
     ev('canplay', () => setBusy(false))
-    ev('seeked', () => { setBusy(false); if (!commitTimer) { clearTimeout(settleTimer); setTarget(undefined) } })
+    // The clock moves first, or the bar would jump back to where the seek began for a moment.
+    ev('seeked', () => { setBusy(false); if (!commitTimer) { clearTimeout(settleTimer); batch(() => { setTime(video.currentTime); setTarget(undefined) }) } })
     ev('ended', () => { lastTime = length(); if (next() && settings().autoNext) playNext(); else pop() })
     ev('error', () => {
       if (!alive || !engine.loaded) return
@@ -409,7 +410,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
   }
 
   return (
-    <div class="player" ref={root} data-scope classList={{ full: osd() === 'full', peek: osd() === 'peek', shown: shown() }} onMouseMove={onPointer} onClick={onRootClick}>
+    <div class="player" ref={root} data-scope classList={{ full: osd() === 'full', peek: osd() === 'peek', shown: shown(), near: nearEnd() }} onMouseMove={onPointer} onClick={onRootClick}>
       <video ref={video} preload="auto" />
       <div class="cover"><Img src={art.backdrop(p.item)} /></div>
       <div class="sink" ref={sink} tabIndex={-1} data-autofocus />
