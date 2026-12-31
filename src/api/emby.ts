@@ -141,6 +141,6 @@ export function createEmby(s: Session, onExpired: () => void): MediaServer {
       IsPaused: r.paused, PlaybackRate: r.rate, AudioStreamIndex: r.audioIndex, SubtitleStreamIndex: r.subtitleIndex, PlayMethod: 'DirectStream', CanSeek: true,
       EventName: kind === 'progress' ? 'timeupdate' : undefined,
     }),
-    image: (id, kind, tag, width) => `${s.server}/emby/Items/${id}/Images/${kind}${q({ maxWidth: width, quality: kind === 'Logo' ? undefined : 88, tag })}`,
+    image: (id, kind, tag, width) => `${s.server}/emby/Items/${id}/Images/${kind}${q({ maxWidth: width, quality: kind === 'Logo' ? undefined : 88, format: kind === 'Logo' ? undefined : 'jpg', tag })}`,
   }
 }

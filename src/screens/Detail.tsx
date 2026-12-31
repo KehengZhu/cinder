@@ -1,7 +1,8 @@
-import { createEffect, createMemo, createResource, createSignal, For, on, Show, untrack } from 'solid-js'
+import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, Show, untrack } from 'solid-js'
 import type { Item, MediaSource } from '../api/types'
 import { range, remember, remembered, resolution, type Version } from '../api/versions'
 import { focusWhen } from '../App'
+import { isOff, onKeys } from '../nav/focus'
 import { better } from '../player/source'
 import { languages } from '../player/subtitles'
 import { streamsOf } from '../player/tracks'
@@ -9,23 +10,26 @@ import { libraryVersion, push, server, toast, touchFavorites, touchLibrary } fro
 import { t } from '../state/i18n'
 import { warm } from '../ui/ahead'
 import * as art from '../ui/art'
+import { whenCalm } from '../ui/calm'
 import { Backdrop, Facts, Icon, Img, Menu, Press, Scroller, Shelf, Tabs, Title } from '../ui/kit'
 
 const SUBTITLES = { dual: 'dualSubs', zh: 'zhSubs', en: 'enSubs', none: 'noSubs' } as const
 const spoken = (s: MediaSource) => languages(streamsOf(s, 'Subtitle'))
 const label = (v: Version) => [resolution(v.source), v.source && range(v.source)].filter(Boolean).join(' · ') || v.item.Name
-const VERSIONS_WAIT_MS = 1500
+const VERSIONS_WAIT_MS = 1500, PARTS = 3
 
 export default function Detail(p: { item: Item }) {
   let el!: HTMLDivElement
   const seriesId = p.item.Type === 'Series' ? p.item.Id : p.item.SeriesId
   const isShow = !!seriesId, baseId = seriesId ?? p.item.Id
-  const [full, { refetch, mutate }] = createResource(() => server().item(baseId).catch(() => undefined))
+  const ask = () => server().item(baseId).catch(() => undefined)
+  const first = ask()
+  const [full, { refetch, mutate }] = createResource<Item | undefined>((_, { refetching }) => (refetching ? ask() : first))
   const item = () => full.latest ?? p.item
 
   // Every quality of this title on the server, as one list.
   const loading = (async () => {
-    const it = (await server().item(baseId).catch(() => undefined)) ?? { ...p.item, Id: baseId }
+    const it = (await first) ?? { ...p.item, Id: baseId }
     return server().versions(it).catch((): Version[] => [{ key: baseId, item: it, source: it.MediaSources?.[0] }])
   })()
   const [versions] = createResource(() => loading)
@@ -81,6 +85,10 @@ export default function Detail(p: { item: Item }) {
   focusWhen(() => (isShow ? showId() && !target.loading : true), () => el)
 
   const [deep, setDeep] = createSignal(false)
+  // What is below the first screen is built part by part once the page is in, or as soon as someone goes there.
+  const [parts, setParts] = createSignal(0)
+  createEffect(() => { if (parts() < PARTS) onCleanup(whenCalm(() => setParts((n) => n + 1))) })
+  onCleanup(onKeys((e) => { if (e.keyCode === 40 && parts() < PARTS && !isOff(el)) setParts(PARTS) }))
   const [choosing, setChoosing] = createSignal(false)
   const what = createMemo(() => (isShow ? target.latest : item()))
   const start = () => art.seconds(what()?.UserData?.PlaybackPositionTicks)
@@ -120,7 +128,7 @@ export default function Detail(p: { item: Item }) {
           </div>
         </header>
 
-        <Show when={isShow && seasons()?.length}>
+        <Show when={parts() > 0 && isShow && seasons()?.length}>
           <section class="episodes">
             <Show when={seasons()!.length > 1} fallback={<h2>{t('episodes')}</h2>}>
               <Tabs class="seasons" items={seasons()!} label={(s) => (s.IndexNumber ? t('season', s.IndexNumber) : s.Name)} selected={(s) => season() === s.Id} open={(s) => setSeason(s.Id)} ready={() => !episodes.loading} />
@@ -129,7 +137,7 @@ export default function Detail(p: { item: Item }) {
           </section>
         </Show>
 
-        <Show when={item().People?.length}>
+        <Show when={parts() > 1 && item().People?.length}>
           <section class="shelf">
             <h2>{t('cast')}</h2>
             <div class="cast">
@@ -142,7 +150,7 @@ export default function Detail(p: { item: Item }) {
             </div>
           </section>
         </Show>
-        <div data-anchor="500"><Shelf title={t('similar')} items={similar() ?? []} kind="poster" onPress={(i) => push({ name: 'detail', item: i })} /></div>
+        <div data-anchor="500"><Shelf title={t('similar')} items={parts() > 2 ? similar() ?? [] : []} kind="poster" onPress={(i) => push({ name: 'detail', item: i })} /></div>
       </Scroller>
       <Show when={choosing()}>
         <Menu title={t('version')} onClose={() => setChoosing(false)} choices={(versions.latest ?? []).map((v) => ({

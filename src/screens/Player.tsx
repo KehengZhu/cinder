@@ -366,7 +366,8 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
       const now = video.currentTime
       if (!shown() || problem() || !engine.loaded) return
       if (now > 0) lastTime = commitTimer ? now : target() ?? now
-      if (osd() !== 'hidden' || Math.floor(now) !== Math.floor(time())) setTime(now)
+      // Nothing on screen shows less than a second.
+      if (Math.floor(now) !== Math.floor(time())) setTime(now)
       const top = cues.length ? cuesAt(cues, now) : '', low = lower() && cues.length ? cuesAt(under, now) : ''
       if (`${top}|${low}` !== drawn) { drawn = `${top}|${low}`; setLines(layout(top, low)) }
       if (now > length() * WARM_NEXT_AT) void warmNext()
@@ -394,10 +395,9 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
 
   // ---- Text ----
   const second = () => (item().Type === 'Episode' ? [art.episodeTag(item()), item().Name].filter(Boolean).join(' · ') : String(item().ProductionYear ?? ''))
-  const endsAt = () => {
-    const end = new Date(Date.now() + (Math.max(0, length() - at()) / real(rate())) * 1000)
-    return t('endsAt', end.toLocaleTimeString(lang() === 'zh' ? 'zh-CN' : 'en-US', { hour: 'numeric', minute: '2-digit' }))
-  }
+  const hour = new Intl.DateTimeFormat(lang() === 'zh' ? 'zh-CN' : 'en-US', { hour: 'numeric', minute: '2-digit' })
+  // Worked out only while it can be seen, and written only when the minute changes.
+  const endsAt = createMemo<string>((old) => (osd() !== 'hidden' || !old ? t('endsAt', hour.format(Date.now() + (Math.max(0, length() - at()) / real(rate())) * 1000)) : old), '')
   const choices = (): Choice[] => {
     if (panel() === 'speed') return RATES.map((r) => ({ label: r === 1 ? t('normal') : `${r}×`, selected: r === rate(), pick: () => void changeRate(r) }))
     if (panel() === 'audio') return audios().map((x) => ({ label: x.label, detail: x.detail, selected: x.stream === audio(), pick: () => void changeAudio(x.stream, true) }))

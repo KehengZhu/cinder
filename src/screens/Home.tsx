@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createResource, createSignal, on, untrack, useContext } from 'solid-js'
 import type { Item } from '../api/types'
 import { focusWhen } from '../App'
-import { focusFirst, forget } from '../nav/focus'
+import { focusFirst, forget, isOff } from '../nav/focus'
 import { libraryVersion, server, stack } from '../state/app'
 import { fresh, keep, recall, steady } from '../state/cache'
 import { continued, homeRows, homeVersion, isHomeFull, type Mood } from '../state/home'
@@ -65,7 +65,7 @@ export default function Home() {
   focusWhen(() => rows().length, () => el)
   // A refresh can replace the card that has focus.
   createEffect(on(rows, () => queueMicrotask(() => {
-    if (!stack().length && document.activeElement === document.body && rows().length && !el.closest('[inert]')) focusFirst(el)
+    if (!stack().length && document.activeElement === document.body && rows().length && !isOff(el)) focusFirst(el)
   }), { defer: true }))
 
   return (

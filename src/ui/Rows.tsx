@@ -1,9 +1,10 @@
 // The top of Home, Movies and TV Shows: rows of titles, with the focused one's picture and facts above.
-import { createEffect, createMemo, createSignal, For, on, Show } from 'solid-js'
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from 'solid-js'
 import type { Item } from '../api/types'
 import { push } from '../state/app'
 import { warm } from './ahead'
 import * as art from './art'
+import { calmed, whenCalm } from './calm'
 import { ART_REST_MS, Backdrop, Credits, Facts, onLeft, settled, Shelf, Tabs, TEXT_REST_MS, Title } from './kit'
 
 export interface Row {
@@ -31,7 +32,13 @@ export function createRows(rows: () => Row[], waiting: () => boolean) {
   const some = createMemo(() => rows().length > 0)
   createEffect(() => { if (some() && !drawn()) requestAnimationFrame(() => setTimeout(() => setDrawn(true))) })
   const built = createMemo(() => rows().slice(0, drawn() ? Math.max(reach(), place() + AHEAD) : 1).map((r) => r.key))
-  const reset = () => { setPicked(undefined); setHere(undefined); setReach(AHEAD) }
+  // The rows next to the one in use are painted while nothing moves, so they only have to slide in.
+  const still = calmed(place)
+  const far = (n: number) => n !== place() && Math.abs(n - still()) > 1
+  let growing: (() => void) | undefined
+  onCleanup(() => growing?.())
+  const grow = (to: number) => { growing?.(); growing = whenCalm(() => setReach((r) => Math.max(r, to))) }
+  const reset = () => { growing?.(); setPicked(undefined); setHere(undefined); setReach(AHEAD) }
 
   const One = (q: { name: string }) => {
     // A row can be gone from the list a moment before its cards are taken away.
@@ -49,7 +56,7 @@ export function createRows(rows: () => Row[], waiting: () => boolean) {
         onPress={(item) => push({ name: 'detail', item })} onFocus={(i) => { setLast(i); setPicked(i) }} />
     )
     return (
-      <section class="rec" style={{ transform: `translateY(${Math.max(0, n()) * HEIGHT}px)` }} onFocusIn={() => { setHere(q.name); setReach((r) => Math.max(r, n() + 1 + AHEAD)) }}>
+      <section class="rec" classList={{ far: far(n()) }} style={{ transform: `translateY(${Math.max(0, n()) * HEIGHT}px)` }} onFocusIn={() => { setHere(q.name); grow(n() + 1 + AHEAD) }}>
         <div class="head">
           <h2>{row()?.title}<Show when={why()}>{(x) => <span>{x()}</span>}</Show></h2>
           <Show when={row()?.tabs}><Tabs class="sorts" items={tabs()} label={(x) => row()?.tabs?.find((y) => y.key === x)?.name ?? ''} selected={(x) => open() === x} open={(x) => { setTab(x); setPicked(items(x)[0]) }} onFocusIn={() => { setPicked(items(open())[0]); for (const x of row()?.tabs ?? []) warm(x.items.slice(0, WAITING)) }} /></Show>

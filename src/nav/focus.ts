@@ -4,17 +4,22 @@
 //   data-group="grid" data-cols  both
 // Leaving a group goes to the next one in document order and lands where that group was last left.
 // This reads no layout, so holding a key stays cheap even while rows are still sliding.
+// Pages and screens that are built but do not show carry data-off, and nothing in them takes focus.
+import { moving } from '../ui/calm'
+
 export type Dir = 'left' | 'right' | 'up' | 'down'
 
 const items = (g: Element) => Array.from(g.querySelectorAll<HTMLElement>('[data-f]')).filter((e) => e.closest('[data-group]') === g)
 const last = new WeakMap<Element, HTMLElement>()
-/** Groups that can take focus. Pages kept built in the background are inert. */
-const groupsIn = (root: Element, which = '[data-group]') => Array.from(root.querySelectorAll(which)).filter((g) => !g.closest('[inert]'))
+/** Whether this is in a page or screen that does not show. */
+export const isOff = (e: Element) => !!e.closest('[data-off]')
+/** Groups that can take focus. */
+const groupsIn = (root: Element, which = '[data-group]') => Array.from(root.querySelectorAll(which)).filter((g) => !isOff(g))
 /** Makes the groups in root start at their first element again. */
 export const forget = (root: Element) => root.querySelectorAll('[data-group]').forEach((g) => last.delete(g))
 
 /** The topmost open layer: a dialog when there is one, else the visible screen. */
-const scope = () => Array.from(document.querySelectorAll<HTMLElement>('[data-scope]')).filter((s) => !s.closest('[inert]')).at(-1) ?? document.body
+const scope = () => Array.from(document.querySelectorAll<HTMLElement>('[data-scope]')).filter((s) => !isOff(s)).at(-1) ?? document.body
 
 export function focus(el?: HTMLElement | null) { el?.focus({ preventScroll: true }) }
 
@@ -99,6 +104,7 @@ export function startNavigation() {
     if (g && el.hasAttribute('data-f')) last.set(g, el)
   })
   document.addEventListener('keydown', (e) => {
+    moving()
     for (let i = handlers.length - 1; i >= 0; i--) if (handlers[i](e)) { e.preventDefault(); return }
     const dir = KEYS[e.keyCode]
     if (!dir) return

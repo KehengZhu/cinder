@@ -1,3 +1,7 @@
+/* Only the Latin letters. Others are in the TV's own font: a part that loads when its first letter shows would hold up whatever moves then. */
+@font-face { font-family: 'Inter Variable'; font-weight: 100 900; font-display: swap; src: url('@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2') format('woff2-variations'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Inter Variable'; font-weight: 100 900; font-display: swap; src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2-variations'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+
 :root {
   --bg: #0b0b0d; --text: #fff; --text-2: rgba(255,255,255,.68); --text-3: rgba(255,255,255,.45);
   --fill: rgba(255,255,255,.13); --edge: 80px;
@@ -14,13 +18,17 @@ em { font-style: normal; }
 .icon { width: 36px; height: 36px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .icon.solid { fill: currentColor; stroke-width: 1; }
 
-.screen { position: absolute; inset: 0; overflow: hidden; background: var(--bg); }
-.screen.under { visibility: hidden; transition: visibility 0s 380ms; }
-.screen.over { animation: arrive 380ms var(--ease) both; }
+/* What does not show is see-through, not hidden: it then keeps what was painted, and coming back to it paints nothing.
+   Only what is cold is hidden, and gives its graphics memory back (see Pane). */
+.screen { position: absolute; inset: 0; overflow: hidden; background: var(--bg); will-change: opacity; }
+.screen.under { opacity: 0; transition: opacity 0s 300ms; }
+.screen.under[data-cold] { visibility: hidden; transition: opacity 0s 300ms, visibility 0s 300ms; }
+.screen.over { animation: arrive 260ms var(--ease) backwards; }
+.screen.over.gone { z-index: -1; opacity: 0; animation: none; content-visibility: hidden; }
 @keyframes arrive { from { opacity: 0; } }
 
 /* Tabs */
-nav { position: absolute; z-index: 5; inset: 0 0 auto; height: 150px; display: flex; justify-content: center; align-items: center; transition: transform var(--move), opacity 260ms; }
+nav { position: absolute; z-index: 5; inset: 0 0 auto; height: 150px; display: flex; justify-content: center; align-items: center; transition: transform var(--move), opacity 260ms; will-change: transform, opacity; }
 nav.away { transform: translateY(-120px); opacity: 0; }
 .tabs, .sorts, .seasons { display: flex; gap: 6px; }
 /* One library: the way back, then the names of all. These slide so that the one in use is in the middle, if there are enough. */
@@ -66,14 +74,15 @@ nav.away { transform: translateY(-120px); opacity: 0; }
 .shelf h2, .episodes h2 { font-size: 31px; line-height: 40px; margin-bottom: 22px; }
 .shelf h2:empty { display: none; }
 .track { position: relative; transition: transform var(--move); }
+/* Each card is a layer of its own. Otherwise the TV would paint the whole row again, twice, whenever one grows or shrinks. */
+.card { will-change: transform; }
 .track > .card { position: absolute; left: 0; top: 0; }
 .card.poster { width: 232px; } .card.wide { width: 416px; }
 .art { position: relative; border-radius: 14px; background: #1b1b20; transition: transform var(--move); }
 .poster .art { height: 348px; } .wide .art { height: 234px; }
 .art::after { content: ''; position: absolute; inset: -5px; border-radius: 19px; border: 4px solid #fff; opacity: 0; transition: opacity 160ms; }
-.art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; opacity: 0; transition: opacity 280ms; }
+.art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; opacity: 0; }
 .art img.ready { opacity: 1; }
-.art img.quick { transition: none; }
 .blank { position: absolute; inset: 0; padding: 22px; display: flex; align-items: flex-end; font-size: 25px; line-height: 1.25; font-weight: 600; color: var(--text-3); overflow: hidden; }
 .rank { position: absolute; left: -136px; top: 100px; font-size: 270px; line-height: 1; font-weight: 700; letter-spacing: -.08em; color: #17171b; -webkit-text-stroke: 5px rgba(255,255,255,.62); }
 .rank.two { left: -132px; top: 152px; font-size: 200px; letter-spacing: -.14em; }
@@ -91,7 +100,7 @@ nav.away { transform: translateY(-120px); opacity: 0; }
 .card:focus .caption { transform: translateY(9px); } .card:focus .caption span { color: var(--text-2); }
 
 /* Detail */
-.detail header { height: 940px; padding: 0 var(--edge) 56px; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 24px; transition: opacity 260ms; }
+.detail header { height: 940px; padding: 0 var(--edge) 56px; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 24px; transition: opacity 260ms; will-change: opacity; }
 .detail header.gone { opacity: 0; }
 .actions { display: flex; align-items: center; gap: 18px; margin-top: 14px; }
 .pill { position: relative; height: 76px; padding: 0 38px; border-radius: 38px; display: inline-flex; align-items: center; justify-content: center; gap: 14px; background: var(--fill); font-size: 29px; font-weight: 650; white-space: nowrap; transition: transform var(--move), background-color 160ms, color 160ms; }
@@ -108,11 +117,11 @@ nav.away { transform: translateY(-120px); opacity: 0; }
 .cast { display: flex; gap: 34px; }
 .person { width: 164px; text-align: center; }
 .face { position: relative; width: 164px; height: 164px; border-radius: 50%; background: #26262c; margin-bottom: 16px; display: grid; place-items: center; font-size: 44px; font-weight: 600; color: var(--text-3); }
-.face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; opacity: 0; transition: opacity 280ms; } .face img.ready { opacity: 1; }
+.face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; opacity: 0; } .face img.ready { opacity: 1; }
 .person b, .person small { display: block; font-size: 24px; line-height: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .person small { color: var(--text-3); font-weight: 500; }
 
 /* Library, search, settings */
-.heading { position: absolute; z-index: 1; left: var(--edge); right: var(--edge); top: 150px; display: flex; align-items: center; justify-content: space-between; transition: transform var(--move), opacity 260ms; }
+.heading { position: absolute; z-index: 1; left: var(--edge); right: var(--edge); top: 150px; display: flex; align-items: center; justify-content: space-between; transition: transform var(--move), opacity 260ms; will-change: transform, opacity; }
 .heading.away { transform: translateY(-120px); opacity: 0; }
 .heading h1, .settings h1 { font-size: 54px; line-height: 64px; letter-spacing: -.025em; }
 .flow { position: absolute; inset: 0; transition: transform var(--move); will-change: transform; }
@@ -121,7 +130,7 @@ nav.away { transform: translateY(-120px); opacity: 0; }
 .scene, .popular { position: absolute; inset: 0; }
 .scene { transition: opacity 260ms, visibility 0s; }
 .scene.away { opacity: 0; visibility: hidden; transition: opacity 260ms, visibility 0s 260ms; }
-.popular { transition: opacity 200ms; }
+.popular { transition: opacity 200ms; will-change: opacity; }
 .popular.away { opacity: 0; }
 .popular .billboard { bottom: 568px; }
 .popular .logo { max-height: 130px; }
@@ -131,10 +140,11 @@ nav.away { transform: translateY(-120px); opacity: 0; }
 .credits { max-width: 1100px; font-size: 24px; line-height: 34px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .credits em { color: var(--text-3); } .credits span + span { margin-left: 28px; }
 .heading.later { opacity: 0; }
-/* The rows slide under the text above them. Those off screen are neither laid out nor painted. */
+/* The rows slide under the text above them. Those far from the one in use are neither laid out nor painted. */
 .recs { position: absolute; inset: 520px 0 auto; height: 560px; overflow: hidden; }
 .rail { position: absolute; inset: 14px 0 auto; transition: transform var(--move); will-change: transform; }
-.rec { position: absolute; left: 0; top: 0; width: 1920px; height: 478px; content-visibility: auto; contain-intrinsic-size: 1920px 478px; }
+.rec { position: absolute; left: 0; top: 0; width: 1920px; height: 478px; contain: layout style; }
+.rec.far { content-visibility: auto; contain-intrinsic-size: 1920px 478px; }
 .rec .head { height: 60px; margin-bottom: 24px; padding: 0 var(--edge); display: flex; align-items: center; gap: 30px; }
 .rec .head h2 { font-size: 31px; line-height: 40px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rec .head h2 span { margin-left: 18px; font-size: 26px; font-weight: 500; color: var(--text-2); }
@@ -145,10 +155,12 @@ nav.away { transform: translateY(-120px); opacity: 0; }
 .page { position: absolute; inset: 0; visibility: visible; }
 /* Chromium can keep an inherited "hidden" on an element that was animated before, and a page would then stay blank after
    a title was opened and closed. So .page is told itself. */
-.screen.under .page { visibility: hidden; transition: visibility 0s 380ms; }
-/* A hidden tab keeps its layout but has no layers, so it costs the TV no graphics memory. */
-.pane { position: absolute; inset: 0; contain: strict; }
-.pane[inert] { visibility: hidden; }
+.screen.under[data-cold] .page { visibility: hidden; transition: visibility 0s 300ms; }
+/* The page that shows lies on top, so the pointer finds nothing in the others. */
+.pane { position: absolute; z-index: 1; inset: 0; contain: strict; will-change: opacity; }
+.pane[data-off] { z-index: 0; opacity: 0; }
+.pane[data-cold] { visibility: hidden; }
+.pane[data-glimpse] { z-index: 2; opacity: .001; pointer-events: none; }
 .cell { position: absolute; }
 .cell:focus-within { z-index: 2; }
 .notice { position: absolute; inset: 420px 0 auto; text-align: center; font-size: 34px; color: var(--text-2); } .notice p { margin-bottom: 30px; }

@@ -2,17 +2,18 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, untra
 import type { Item } from '../api/types'
 import { merge } from '../api/versions'
 import { focusWhen } from '../App'
-import { forget, onKeys, recover } from '../nav/focus'
+import { forget, isOff, recover } from '../nav/focus'
 import { favoritesVersion, push } from '../state/app'
 import { ask, bringPage, FAVORITES, type FirstPage, firstPage, isFresh, lastPage, PAGE, type Sort, SORTS } from '../state/library'
 import { t, type Key } from '../state/i18n'
 import { hotOrder, openShelves, type ShelfRow, shelvesOf } from '../state/shelves'
 import { type Genre, isFull, looking, refreshRows, type Row as RecRow, rowsFor, rowsVersion } from '../state/recommend'
 import { prepareOrders } from '../ui/ahead'
+import { calmed, whenCalm } from '../ui/calm'
 import { Card, onLeft, Press, Shown, Tabs } from '../ui/kit'
 import { createRows, type Row } from '../ui/Rows'
 
-const COLS = 7, ROW = 392, TOP = 268, REC_AREA = 862, GRID_REST_MS = 700
+const COLS = 7, ROW = 392, TOP = 268, REC_AREA = 862, ROWS_IN_SIGHT = 3, FIRST_ROWS = 5
 const GENRE_NAMES: Record<Genre, Key> = { 'Sci-Fi': 'sciFi', Action: 'action', Crime: 'crime', Comedy: 'comedy', Animation: 'animation', Horror: 'horror', Romance: 'romance', chinese: 'chinese', Documentary: 'documentary' }
 /** Picks says what the page opens with: recommendations from all libraries, or rows of what is in this one. */
 export default function Library(p: { view: Item; picks?: 'all' | 'own'; onReady?: (ready: boolean) => void; onScroll?: (y: number) => void }) {
@@ -81,7 +82,7 @@ export default function Library(p: { view: Item; picks?: 'all' | 'own'; onReady?
       // Once more has loaded below, the list stays as it is until the next visit.
       if (n !== job || (old && (got !== old.got || busy))) return
       show(now)
-      if (!el.closest('[inert]') && document.activeElement === document.body && had.length) recover()
+      if (!isOff(el) && document.activeElement === document.body && had.length) recover()
     } catch { if (n === job && !old) { setItems([]); setFailed(true) } } finally { if (n === job && !old) busy = false }
   }
   createEffect(on(sort, load))
@@ -93,7 +94,8 @@ export default function Library(p: { view: Item; picks?: 'all' | 'own'; onReady?
     if (s && !isFresh(p.view, s)) void load(s)
   }, { defer: true }))
   onLeft(() => {
-    forget(el); setBelow(false); reset(); renew(); setShelves((s) => untrack(live) ?? s)
+    // Out of sight, the first screen is enough to keep.
+    forget(el); setBelow(false); if (area()) setGrid(0); reset(); renew(); setShelves((s) => untrack(live) ?? s)
     const s = sorts()[0]
     if (!sort()) return
     if (!selected(s)) setSort(s); else if (lastPage(p.view, s)) void load(s)
@@ -109,7 +111,7 @@ export default function Library(p: { view: Item; picks?: 'all' | 'own'; onReady?
       const had = new Map(items().map((i) => [i.Id, i]))
       got = r.got
       setItems(merge(r.Items).map((i) => had.get(i.Id) ?? i)); setTotal(r.TotalRecordCount)
-      if (!el.closest('[inert]')) recover()
+      if (!isOff(el)) recover()
     } catch { /* The list stays as it was. */ } finally { if (n === job) busy = false }
   }, { defer: true }))
   const ready = createMemo(() => (!own || !!shelves()) && !!((own && recs().length) || items().length || failed() || total() === 0))
@@ -119,17 +121,19 @@ export default function Library(p: { view: Item; picks?: 'all' | 'own'; onReady?
 
   /** Whether focus is so near the end that more is needed. */
   const short = () => (row() + 6) * COLS > items().length
-  const first = () => Math.max(0, row() - 1)
+  // Rows come and go while nothing moves. One step away everything is there already.
+  const still = calmed(row)
+  const first = () => Math.max(0, Math.min(row(), still()) - 1), end = () => Math.max(row() + 4, still() + 5)
   // Below a screen of rows the posters come once things are at rest: building them all at once would hold up the switch to this page.
-  const [grid, setGrid] = createSignal(false)
+  // Then they come row by row.
+  const [grid, setGrid] = createSignal(0)
   createEffect(() => {
-    if (grid() || !ready()) return
-    if (!area() || below()) { setGrid(true); return }
-    let timer = 0
-    const later = () => { clearTimeout(timer); timer = window.setTimeout(() => setGrid(true), GRID_REST_MS) }
-    onCleanup(onKeys(later)); onCleanup(() => clearTimeout(timer)); later()
+    if (grid() >= FIRST_ROWS || !ready()) return
+    if (!area()) setGrid(FIRST_ROWS)
+    else if (below() && grid() < ROWS_IN_SIGHT) setGrid(ROWS_IN_SIGHT)
+    else if (shown()) onCleanup(whenCalm(() => setGrid((n) => n + 1)))
   })
-  const cells = createMemo(() => (grid() ? items().slice(first() * COLS, (row() + 4) * COLS) : []))
+  const cells = createMemo(() => items().slice(first() * COLS, (grid() < FIRST_ROWS ? Math.max(grid(), below() ? row() + ROWS_IN_SIGHT : 0) : end()) * COLS))
   const at = (i: number) => { setBelow(true); const r = Math.floor(i / COLS); setRow(r); p.onScroll?.(r); if (short()) void more() }
 
   return (

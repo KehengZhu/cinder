@@ -1,5 +1,4 @@
 import { render } from 'solid-js/web'
-import '@fontsource-variable/inter'
 import './styles/global.css'
 import { App } from './App'
 import { startNavigation } from './nav/focus'
@@ -23,7 +22,9 @@ async function start() {
     useServer(mockServer)
   }
   // Home and the tabs open with what they showed last.
-  if (session()) await Promise.race([bring(['views', 'resume', 'nextUp']), new Promise((r) => setTimeout(r, RESTORE_MS))])
+  // A font that arrives later has the TV lay out everything again, so both parts of it are there before the first page.
+  const fonts = Promise.all(['a', 'ā'].map((c) => document.fonts.load('500 28px "Inter Variable"', c)))
+  await Promise.race([Promise.all([fonts, session() && bring(['views', 'resume', 'nextUp'])]).catch(() => {}), new Promise((r) => setTimeout(r, RESTORE_MS))])
   setLang(lang())
   startNavigation()
   void restoreHdr()

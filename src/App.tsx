@@ -1,15 +1,17 @@
-import { batch, createEffect, createMemo, createResource, createSignal, For, Match, onCleanup, on, onMount, Show, Switch, type JSX } from 'solid-js'
+import { batch, createComputed, createEffect, createMemo, createResource, createSignal, For, Match, onCleanup, on, onMount, Show, Switch } from 'solid-js'
 import type { Item } from './api/types'
-import { focusFirst, isBack, onKeys } from './nav/focus'
+import { focusFirst, isBack, isOff, onKeys } from './nav/focus'
 import { keep, recall, steady } from './state/cache'
 import { BY_ADDED, FAVORITES, firstPage, lastPage, playable, SORTS } from './state/library'
 import { homeRows, refreshHome } from './state/home'
 import { keyChanged, refreshBecause, refreshRows } from './state/recommend'
 import { exitApp } from './platform/webos'
-import { favoritesVersion, libraryVersion, pop, server, session, settings, stack, toastText } from './state/app'
+import { favoritesVersion, libraryVersion, pop, server, session, settings, stack, toastText, type Screen } from './state/app'
 import { t } from './state/i18n'
 import { prepareOrders } from './ui/ahead'
-import { Icon, Press, Shown, slide, TAB_REST_MS } from './ui/kit'
+import { calm, LONG_MS, moving, whenCalm } from './ui/calm'
+import { Icon, Press, slide, TAB_REST_MS } from './ui/kit'
+import { lostPaint, Pane } from './ui/Pane'
 import Category from './screens/Category'
 import Detail from './screens/Detail'
 import Home from './screens/Home'
@@ -30,7 +32,7 @@ export function App() {
 }
 
 const MAX_LIBRARY_TABS = 4
-const PREPARE_MS = 2500, QUIET_MS = 1000
+const PREPARE_MS = 2500, LOOK_MS = 250
 const VIDEO_LIBRARIES = new Set(['movies', 'tvshows', 'homevideos', 'boxsets', 'musicvideos'])
 
 function Shell() {
@@ -84,9 +86,8 @@ function Shell() {
   // Once Home is up, the other tabs are fetched and built one by one, so even their first visit is only a switch.
   // Building one holds the TV up for a moment, so it waits until no key has been pressed for a while and the pictures of
   // the one before are in.
-  let pressed = 0, gone = false
-  onCleanup(onKeys(() => { pressed = performance.now() }))
-  const quiet = async () => { do await new Promise((r) => setTimeout(r, QUIET_MS / 4)); while (!gone && (stack().length || performance.now() - pressed < QUIET_MS || Array.from(page.querySelectorAll('img')).some((i) => !i.complete))) }
+  let gone = false
+  const quiet = async () => { do { await new Promise((r) => setTimeout(r, LOOK_MS)); await calm(LONG_MS) } while (!gone && (stack().length || Array.from(page.querySelectorAll('img')).some((i) => !i.complete))) }
   const prepare = setTimeout(async () => {
     for (const { view } of tabs()) if (!lastPage(view, BY_ADDED)) await firstPage(view, BY_ADDED).catch(() => {})
     await refresh()
@@ -114,11 +115,24 @@ function Shell() {
     return true
   }))
 
-  const Pane = (q: { id: string; children: JSX.Element }) => <div class="pane" inert={tab() !== q.id}><Shown.Provider value={() => tab() === q.id}>{q.children}</Shown.Provider></div>
+  // The screen closed last goes out of sight at once, but is taken apart only when nothing moves. Never more than one
+  // waits for that, however fast screens come and go. The player ends at once.
+  const [closed, setClosed] = createSignal<Screen>()
+  createComputed(on(stack, (now, before) => {
+    moving()
+    const s = before?.findLast((x) => !now.includes(x))
+    if (s) setClosed(s.name === 'player' ? undefined : s)
+    if (now.at(-1)?.name === 'player') lostPaint()
+  }))
+  createEffect(() => { if (closed()) onCleanup(whenCalm(() => setClosed(undefined))) })
+  const screens = createMemo(() => { const s = closed(); return s && !stack().includes(s) ? [...stack(), s] : stack() })
+  const top = () => stack().at(-1)
+  /** Whether a screen this far down gives back its graphics memory: all but the one just below the top, and all under a video. */
+  const cold = (n: number) => n < stack().length - 2 || (n < stack().length - 1 && top()?.name === 'player')
 
   return (
     <>
-      <div class="screen" ref={root} data-scope inert={stack().length > 0} classList={{ under: stack().length > 0 }}>
+      <div class="screen" ref={root} data-scope classList={{ under: stack().length > 0 }} attr:data-off={stack().length ? '' : undefined} attr:data-cold={cold(-1) ? '' : undefined}>
         <nav classList={{ away: scrolled() }} onFocusIn={() => setScrolled(false)}>
           <div class="tabs" data-group="row">
             <Tab id="search" glyph="search" name={t('search')} />
@@ -130,21 +144,21 @@ function Shell() {
           </div>
         </nav>
         <div class="page" ref={page}>
-        <Pane id="home"><Home /></Pane>
-        <For each={tabs()}>{(x) => <Show when={built().has(x.id)}><Pane id={x.id}><Library view={x.view} picks={x.picks} onScroll={(y) => setScrolled(y > 0)} /></Pane></Show>}</For>
-        <Show when={many() && built().has('libraries')}><Pane id="libraries"><Libraries views={views.latest ?? []} onScroll={(y) => setScrolled(y > 0)} /></Pane></Show>
-        <Show when={built().has('favorites')}><Pane id="favorites"><Library view={favorites()} onScroll={(y) => setScrolled(y > 0)} /></Pane></Show>
+        <Pane shown={tab() === 'home'} top={!stack().length}><Home /></Pane>
+        <For each={tabs()}>{(x) => <Show when={built().has(x.id)}><Pane shown={tab() === x.id} top={!stack().length}><Library view={x.view} picks={x.picks} onScroll={(y) => setScrolled(y > 0)} /></Pane></Show>}</For>
+        <Show when={many() && built().has('libraries')}><Pane shown={tab() === 'libraries'} top={!stack().length}><Libraries views={views.latest ?? []} onScroll={(y) => setScrolled(y > 0)} /></Pane></Show>
+        <Show when={built().has('favorites')}><Pane shown={tab() === 'favorites'} top={!stack().length}><Library view={favorites()} onScroll={(y) => setScrolled(y > 0)} /></Pane></Show>
         <Switch>
           <Match when={tab() === 'search'}><Search onScroll={(y) => setScrolled(y > 0)} /></Match>
           <Match when={tab() === 'settings'}><Settings onScroll={(y) => setScrolled(y > 0)} /></Match>
         </Switch>
         </div>
       </div>
-      <For each={stack()}>{(s, i) => {
-        const covered = () => i() < stack().length - 1
+      <For each={screens()}>{(s) => {
+        const place = createMemo(() => stack().indexOf(s)), onTop = () => top() === s
         return (
-          <div class="screen over" classList={{ under: covered() }} data-scope inert={covered()}>
-            {s.name === 'detail' ? <Detail item={s.item} /> : s.name === 'library' ? <Category view={s.view} among={s.among} /> : <Player item={s.item} start={s.start} sourceId={s.sourceId} />}
+          <div class="screen over" classList={{ under: place() >= 0 && !onTop(), gone: place() < 0 }} data-scope attr:data-off={onTop() ? undefined : ''} attr:data-cold={place() >= 0 && cold(place()) ? '' : undefined}>
+            {s.name === 'detail' ? <Detail item={s.item} /> : s.name === 'library' ? <Category view={s.view} among={s.among} top={onTop()} /> : <Player item={s.item} start={s.start} sourceId={s.sourceId} />}
           </div>
         )
       }}</For>
@@ -158,7 +172,7 @@ export function focusWhen(ready: () => unknown, el: () => HTMLElement | undefine
     if (!ready()) return
     queueMicrotask(() => {
       const root = el()
-      if (root && !root.closest('[inert]') && !root.contains(document.activeElement) && !document.activeElement?.closest('nav')) focusFirst(root)
+      if (root && !isOff(root) && !root.contains(document.activeElement) && !document.activeElement?.closest('nav')) focusFirst(root)
     })
   }))
 }

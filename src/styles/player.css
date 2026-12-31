@@ -9,7 +9,7 @@
 .player .cover img.ready { opacity: .32; }
 .player.shown .cover { opacity: 0; }
 
-.player .fade { position: absolute; left: 0; right: 0; bottom: 0; height: 520px; pointer-events: none; opacity: 0; transition: opacity 320ms var(--ease);
+.player .fade { position: absolute; left: 0; right: 0; bottom: 0; height: 520px; pointer-events: none; opacity: 0; transition: opacity 320ms var(--ease); will-change: opacity;
   background: linear-gradient(to top, rgba(0, 0, 0, .82), rgba(0, 0, 0, .6) 30%, rgba(0, 0, 0, .24) 65%, transparent); }
 .player.full .fade { opacity: 1; }
 .player.peek .fade { opacity: .7; }
@@ -26,7 +26,7 @@
 .player.peek .lines { transform: translateY(-76px); }
 
 .player .osd { position: absolute; left: 80px; right: 80px; bottom: 56px; }
-.player .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 64px; margin-bottom: 26px; opacity: 0; transform: translateY(16px); transition: opacity 260ms var(--ease), transform 380ms var(--ease); }
+.player .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 64px; margin-bottom: 26px; opacity: 0; transform: translateY(16px); transition: opacity 260ms var(--ease), transform 380ms var(--ease); will-change: transform, opacity; }
 .player.full .head { opacity: 1; transform: none; }
 .player .name { min-width: 0; }
 .player .name h1 { margin: 0; font-size: 46px; line-height: 1.15; font-weight: 700; letter-spacing: -.015em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -44,7 +44,7 @@
 .player .disc:focus em { color: var(--text); opacity: 1; transform: translate(50%, 0); }
 .player .disc:last-child:focus em { transform: none; }
 
-.player .time { opacity: 0; transition: opacity 260ms var(--ease); }
+.player .time { opacity: 0; transition: opacity 260ms var(--ease); will-change: opacity; }
 .player.full .time, .player.peek .time { opacity: 1; }
 .player .scrub { position: relative; height: 28px; }
 .player .rail { position: absolute; left: 0; right: 0; top: 8px; height: 12px; border-radius: 6px; overflow: hidden; background: rgba(255, 255, 255, .28); transform: scaleY(.5); transition: transform 240ms var(--ease); }

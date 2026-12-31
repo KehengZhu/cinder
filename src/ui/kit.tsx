@@ -1,23 +1,22 @@
 import { createContext, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack, useContext, type JSX } from 'solid-js'
 import { certificate } from '../api/genres'
 import type { Item } from '../api/types'
-import { focus, focusFirst, isBack, KEY, move, onKeys } from '../nav/focus'
+import { focus, focusFirst, isBack, isOff, KEY, move, onKeys } from '../nav/focus'
 import { t } from '../state/i18n'
 import { rating } from '../state/ratings'
 import * as art from './art'
-import { H, paint, W } from './painter'
+import { calmed, moving, whenCalm } from './calm'
+import { H, paint, type Painted, W } from './painter'
 
 const HOLD_MS = 550
 
 /** Whether the page around this is the one on screen. Tabs stay built while another one shows. */
 export const Shown = createContext<() => boolean>(() => true)
-const LEFT_MS = 400
-/** Puts a page back to its start once it has been left, after the slide to the next one. */
+/** Puts a page back to its start once it has been left and nothing moves anymore. */
 export function onLeft(reset: () => void) {
   createEffect(on(useContext(Shown), (shown) => {
     if (shown) return
-    const timer = setTimeout(reset, LEFT_MS)
-    onCleanup(() => clearTimeout(timer))
+    onCleanup(whenCalm(reset))
   }, { defer: true }))
 }
 
@@ -28,7 +27,7 @@ export function Press(p: { class?: string; children: JSX.Element; onPress: () =>
       class={p.class} classList={{ selected: p.selected }} style={p.style} tabIndex={-1} role="button" aria-label={p.label} data-f
       attr:data-autofocus={p.autofocus ? '' : undefined} attr:data-first={p.first ? '' : undefined}
       onFocus={() => p.onFocus?.()}
-      onMouseMove={(e) => { if (document.activeElement !== e.currentTarget) focus(e.currentTarget) }}
+      onMouseMove={(e) => { if (document.activeElement !== e.currentTarget && !isOff(e.currentTarget)) focus(e.currentTarget) }}
       onClick={() => p.onPress()}
       onBlur={() => { clearTimeout(timer); down = false }}
       onKeyDown={(e) => {
@@ -49,7 +48,7 @@ export function Press(p: { class?: string; children: JSX.Element; onPress: () =>
 
 const SLIDE_PX = 40, SLIDE_MS = 200
 /** Brings in the page of another tab, from the side that tab is on. The page is one layer that the TV's compositor moves alone: no layout and no painting. */
-export const slide = (page: HTMLElement, side: 1 | -1) => page.animate([{ opacity: 0, transform: `translateX(${side * SLIDE_PX}px)` }, { opacity: 1, transform: 'none' }], { duration: SLIDE_MS, easing: 'cubic-bezier(.22,.8,.24,1)' })
+export const slide = (page: HTMLElement, side: 1 | -1) => { moving(); page.animate([{ opacity: 0, transform: `translateX(${side * SLIDE_PX}px)` }, { opacity: 1, transform: 'none' }], { duration: SLIDE_MS, easing: 'cubic-bezier(.22,.8,.24,1)' }) }
 
 /** A tab opens once focus rests on it, so passing over tabs loads nothing. */
 export const TAB_REST_MS = 140
@@ -81,15 +80,29 @@ export function Tabs<T>(p: { class: string; before?: () => JSX.Element; items: T
   )
 }
 
-const AT_HAND_MS = 150
-/** An image that fades in once it is decoded, so nothing pops or paints half-loaded. One that was at hand shows at once. */
-export function Img(p: { src?: string; class?: string; alt?: string }) {
-  const [ready, setReady] = createSignal(false)
-  let since = 0, quick = false
+const LATE_MS = 500
+/**
+ * An image that shows once it is decoded, so nothing paints half-loaded. It does not fade in: each fade would be a
+ * layer of its own, painted twice. The name stands in for one that is missing or takes long. Until then it is left
+ * out, since setting text costs more than all the rest of a card.
+ */
+export function Img(p: { src?: string; class?: string; alt?: string; name?: string }) {
+  const [ready, setReady] = createSignal(false), [late, setLate] = createSignal(false)
   // The same address again loads nothing again, so only another one starts over.
   const src = createMemo(() => p.src)
-  createEffect(() => { src(); since = performance.now(); setReady(false) })
-  return <Show when={src()}><img class={p.class} classList={{ ready: ready(), quick: ready() && quick }} src={src()} alt={p.alt ?? ''} decoding="async" draggable={false} onLoad={() => { quick = performance.now() - since < AT_HAND_MS; setReady(true) }} /></Show>
+  createEffect(() => {
+    setReady(false); setLate(!src())
+    if (!src() || !p.name) return
+    const timer = setTimeout(() => setLate(true), LATE_MS)
+    onCleanup(() => clearTimeout(timer))
+  })
+  const loaded = (i: HTMLImageElement) => { const of = src(), done = () => { if (src() === of) setReady(true) }; i.decode().then(done, done) }
+  return (
+    <>
+      <Show when={p.name && late() && !ready()}><div class="blank">{p.name}</div></Show>
+      <Show when={src()}><img class={p.class} classList={{ ready: ready() }} src={src()} alt={p.alt ?? ''} decoding="sync" draggable={false} onLoad={(e) => loaded(e.currentTarget)} onError={() => setLate(true)} /></Show>
+    </>
+  )
 }
 
 export type CardKind = 'poster' | 'wide'
@@ -101,8 +114,7 @@ export function Card(p: { item: Item; kind: CardKind; x?: number; caption?: bool
     <Press class={`card ${p.kind}`} label={p.item.Name} first={p.first} style={p.x === undefined ? undefined : { transform: `translateX(${p.x}px)` }} onPress={p.onPress} onHold={p.onHold} onFocus={p.onFocus}>
       <Show when={p.rank}>{(n) => <span class="rank" classList={{ two: n() > 9 }} aria-hidden="true">{n()}</span>}</Show>
       <div class="art">
-        <Show when={!p.named}><div class="blank">{p.item.Name}</div></Show>
-        <Img src={src()} />
+        <Img src={src()} name={p.named ? undefined : p.item.Name} />
         <Show when={p.named}><div class="name">{p.item.Name}</div></Show>
         <Show when={art.progress(p.item) > 0}><div class="bar"><i style={{ transform: `scaleX(${art.progress(p.item)})` }} /></div></Show>
         <Show when={p.item.UserData?.Played}><div class="seen"><Icon name="check" /></div></Show>
@@ -130,8 +142,10 @@ export function Shelf(p: { title: string; items: Item[]; kind: CardKind; caption
   const c = () => CARD[p.kind], inset = () => (p.ranked ? RANK_W : 0), step = () => c().w + c().gap + inset()
   const fit = () => Math.floor(1760 / step())
   const lead = () => Math.max(0, Math.min(at(), items().length - fit()))
-  const from = () => Math.max(0, lead() - 2)
-  const shown = createMemo(() => items().slice(from(), lead() + fit() + 3))
+  // Cards come and go while nothing moves. One step away they are there already.
+  const still = calmed(lead)
+  const from = () => Math.max(0, Math.min(lead(), still()) - 2)
+  const shown = createMemo(() => items().slice(from(), Math.max(lead() + fit() + 2, still() + fit() + 3)))
   return (
     <Show when={items().length}>
       <section class="shelf">
@@ -194,14 +208,22 @@ export function Backdrop(p: { item?: Item; ambient?: boolean }) {
     if (!it) return
     const src = art.backdrop(it, W), any = src ?? art.wide(it, W), key = any ?? 'none'
     if (key === shownKey) return
-    onCleanup(paint(any, !src, (r) => {
+    // Another picture comes in while nothing moves. The first one is not kept waiting.
+    let ready: Painted | undefined, drop = () => {}
+    onCleanup(() => { drop(); ready?.sharp.close(); ready?.soft?.close() })
+    const show = (r: Painted) => {
+      ready = undefined
       shownKey = key
       front ^= 1
       const top = pics[front], under = pics[front ^ 1]
-      put(top, r.sharp); if (soft) put(soft, r.soft); else r.soft.close()
+      put(top, r.sharp); if (soft && r.soft) put(soft, r.soft)
       under.style.zIndex = '0'; top.style.zIndex = '1'
-      top.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, easing: 'ease-out' }).onfinish = () => { if (pics[front] !== under) put(under, null) }
-    }))
+      top.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, easing: 'ease-out' }).onfinish = () => {
+        // Emptying one holds everything up for a frame or two.
+        whenCalm(() => { if (pics[front] !== under) put(under, null) })
+      }
+    }
+    onCleanup(paint(any, !src, p.ambient !== undefined, (r) => { if (!shownKey) show(r); else { ready = r; drop = whenCalm(() => show(r)) } }))
   }))
   return (
     <div class="backdrop">

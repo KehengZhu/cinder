@@ -1,5 +1,5 @@
 import { createSignal } from 'solid-js'
-import { recover } from '../nav/focus'
+import { isOff, recover } from '../nav/focus'
 import type { Item, MediaServer, Session } from '../api/types'
 import { createEmby, HttpError, signIn } from '../api/emby'
 import { forgetAll, outdateAll } from './cache'
@@ -59,12 +59,15 @@ type NewScreen = { name: 'detail'; item: Item } | { name: 'library'; view: Item;
 const [stack, setStack] = createSignal<Screen[]>([])
 export { stack }
 let serial = 0
-export const push = (s: NewScreen) => setStack((l) => [...l, { ...s, key: ++serial, from: document.activeElement } as Screen])
+/** What is covered or closed stays built, but must not get the next key. */
+const letGo = () => { const a = document.activeElement; if (a instanceof HTMLElement && isOff(a)) a.blur() }
+export const push = (s: NewScreen) => { setStack((l) => [...l, { ...s, key: ++serial, from: document.activeElement } as Screen]); letGo() }
 export const replaceTop = (s: NewScreen) => setStack((l) => [...l.slice(0, -1), { ...s, key: ++serial, from: l.at(-1)?.from ?? null } as Screen])
 export function pop() {
   const top = stack().at(-1)
   if (!top) return false
   setStack((l) => l.slice(0, -1))
+  letGo()
   queueMicrotask(() => { if (top.from instanceof HTMLElement && top.from.isConnected) top.from.focus({ preventScroll: true }); else recover() })
   return true
 }

@@ -2,6 +2,21 @@
 
 Versions follow [Semantic Versioning](https://semver.org/).
 
+## 0.5.1 - 2026-12-31
+
+### Changed
+
+- Smoother movement on the TV. Going from one tab or library to the next no longer stops halfway: the pages used last keep what was painted of them, and pages nobody has opened yet are painted ahead.
+- Moving along or between rows repaints only the card that changes, not the whole row.
+- Whatever can wait, such as building the next row, fetching ahead or changing the picture behind a page, waits until nothing moves.
+- A library or title opens sooner after OK. A title's episodes, cast and similar titles are built once its first screen is in.
+- Posters show as soon as they are ready instead of fading in, and are always asked for as JPEG, which the TV reads faster.
+- Graphics memory held by the pages is given back while a video plays.
+
+### Fixed
+
+- A title with a rarely used letter no longer makes the TV lay out the whole page again.
+
 ## 0.5.0 - 2026-12-31
 
 ### Added

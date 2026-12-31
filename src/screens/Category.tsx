@@ -3,35 +3,57 @@ import type { Item } from '../api/types'
 import { pop } from '../state/app'
 import { t } from '../state/i18n'
 import { prepareLibrary } from '../ui/ahead'
-import { Icon, Press, Shown, slide, Tabs } from '../ui/kit'
+import { calm, LONG_MS } from '../ui/calm'
+import { Icon, Press, slide, Tabs } from '../ui/kit'
+import { Pane } from '../ui/Pane'
 import Library from './Library'
 
 const STAY = 4, NEXT_MS = 500
 
 /** One of many libraries, with the others beside it: resting on a name opens that library. */
-export default function Category(p: { view: Item; among: Item[] }) {
+export default function Category(p: { view: Item; among: Item[]; top: boolean }) {
   let strip!: HTMLElement, page!: HTMLDivElement
   const [view, setView] = createSignal(p.view)
   // The last few stay built and only hide, so going back to one is only a switch.
   const [built, setBuilt] = createSignal([p.view])
   let recent = [p.view]
+  /** What stays when another one is built. Of a full set, the one not used for longest goes, but none of these. */
+  const keepFor = (l: Item[], ...wanted: (Item | undefined)[]) => {
+    if (l.length < STAY) return l
+    const age = (o: Item) => { const n = recent.indexOf(o); return wanted.includes(o) ? -1 : n < 0 ? Infinity : n }
+    const drop = l.reduce((a, b) => (age(b) >= age(a) ? b : a))
+    return l.filter((o) => o !== drop)
+  }
   const [ready, setReady] = createSignal<ReadonlySet<string>>(new Set()), [scrolled, setScrolled] = createSignal(false)
   const tell = (v: Item, is: boolean) => setReady((s) => { if (s.has(v.Id) === is) return s; const now = new Set(s); if (is) now.add(v.Id); else now.delete(v.Id); return now })
   const [x, setX] = createSignal(0)
-  const center = (tab: HTMLElement) => { const run = tab.parentElement!, room = run.parentElement!.offsetWidth; setX(Math.max(0, Math.min(tab.offsetLeft + (tab.offsetWidth - room) / 2, run.offsetWidth - room))) }
-  onMount(() => center(strip.querySelector<HTMLElement>('.tab.selected')!))
+  // The names never change, so they are measured once.
+  let sizes: { room: number; all: number; at: Map<Element, number> } | undefined
+  const measure = (run: HTMLElement) => ({ room: run.parentElement!.offsetWidth, all: run.offsetWidth, at: new Map(Array.from(run.children as HTMLCollectionOf<HTMLElement>, (c) => [c, c.offsetLeft + c.offsetWidth / 2])) })
+  const center = (tab: HTMLElement) => { const { room, all, at } = sizes ??= measure(tab.parentElement!); setX(Math.max(0, Math.min(at.get(tab)! - room / 2, all - room))) }
+  // The names come first, so that OK is answered at once, and the library with the next picture.
+  const [begun, setBegun] = createSignal(false)
+  onMount(() => { center(strip.querySelector<HTMLElement>('.tab.selected')!); requestAnimationFrame(() => setTimeout(() => setBegun(true))) })
   const open = (v: Item) => {
     const side = p.among.indexOf(v) < p.among.indexOf(view()) ? -1 : 1
     batch(() => {
       setScrolled(false); setView(v)
-      recent = [v, ...recent.filter((o) => o !== v)].slice(0, STAY)
-      setBuilt((l) => (l.includes(v) ? l : [...l.filter((o) => recent.includes(o)), v]))
+      recent = [v, ...recent.filter((o) => o !== v)]
+      setBuilt((l) => (l.includes(v) ? l : [...keepFor(l, v), v]))
     })
     slide(page, side)
   }
   // The next ones over are likely to follow.
   createEffect(on(view, (v) => {
-    const at = p.among.indexOf(v), timer = setTimeout(async () => { for (const o of [p.among[at + 1], p.among[at - 1]]) if (o && view() === v) await prepareLibrary(o) }, NEXT_MS)
+    const at = p.among.indexOf(v), timer = setTimeout(async () => {
+      const beside = [p.among[at + 1], p.among[at - 1]]
+      for (const o of beside) {
+        if (!o || view() !== v || !p.top) continue
+        await prepareLibrary(o)
+        await calm(LONG_MS)
+        if (view() === v && p.top) setBuilt((l) => (l.includes(o) ? l : [...keepFor(l, v, ...beside), o]))
+      }
+    }, NEXT_MS)
     onCleanup(() => clearTimeout(timer))
   }))
   return (
@@ -40,10 +62,10 @@ export default function Category(p: { view: Item; among: Item[] }) {
         <Tabs class="tabs" before={() => <Press class="back" onPress={pop}><Icon name="back" />{t('libraries')}</Press>} items={p.among} label={(v) => v.Name} selected={(v) => v.Id === view().Id} open={open} ready={() => ready().has(view().Id)} />
       </nav>
       <div class="page" ref={page}>
-        <For each={built()}>{(v) => (
-          <div class="pane" inert={view() !== v}><Shown.Provider value={() => view() === v}>
+        <For each={begun() ? built() : []}>{(v) => (
+          <Pane shown={view() === v} top={p.top}>
             <Library view={v} picks="own" onReady={(is) => tell(v, is)} onScroll={(y) => { if (view() === v) setScrolled(y > 0) }} />
-          </Shown.Provider></div>
+          </Pane>
         )}</For>
       </div>
     </>
