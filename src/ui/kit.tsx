@@ -1,0 +1,228 @@
+import { createContext, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack, useContext, type JSX } from 'solid-js'
+import type { Item } from '../api/types'
+import { focus, focusFirst, isBack, KEY, onKeys } from '../nav/focus'
+import { t } from '../state/i18n'
+import { rating } from '../state/ratings'
+import * as art from './art'
+import { H, paint, W } from './painter'
+
+const HOLD_MS = 550
+
+/** Whether the page around this is the one on screen. Tabs stay built while another one shows. */
+export const Shown = createContext<() => boolean>(() => true)
+const LEFT_MS = 400
+/** Puts a page back to its start once it has been left, after the slide to the next one. */
+export function onLeft(reset: () => void) {
+  createEffect(on(useContext(Shown), (shown) => {
+    if (shown) return
+    const timer = setTimeout(reset, LEFT_MS)
+    onCleanup(() => clearTimeout(timer))
+  }, { defer: true }))
+}
+
+export function Press(p: { class?: string; children: JSX.Element; onPress: () => void; onHold?: () => void; onFocus?: () => void; autofocus?: boolean; first?: boolean; selected?: boolean; label?: string; style?: JSX.CSSProperties }) {
+  let timer = 0, held = false, down = false
+  return (
+    <div
+      class={p.class} classList={{ selected: p.selected }} style={p.style} tabIndex={-1} role="button" aria-label={p.label} data-f
+      attr:data-autofocus={p.autofocus ? '' : undefined} attr:data-first={p.first ? '' : undefined}
+      onFocus={() => p.onFocus?.()}
+      onMouseMove={(e) => { if (document.activeElement !== e.currentTarget) focus(e.currentTarget) }}
+      onClick={() => p.onPress()}
+      onBlur={() => { clearTimeout(timer); down = false }}
+      onKeyDown={(e) => {
+        if (e.keyCode !== KEY.ok) return
+        e.preventDefault(); e.stopPropagation()
+        if (e.repeat || down) return
+        down = true; held = false
+        if (p.onHold) timer = window.setTimeout(() => { held = true; p.onHold!() }, HOLD_MS)
+      }}
+      onKeyUp={(e) => {
+        if (e.keyCode !== KEY.ok || !down) return
+        e.stopPropagation(); clearTimeout(timer); down = false
+        if (!held) p.onPress()
+      }}
+    >{p.children}</div>
+  )
+}
+
+/** An image that fades in once it is decoded, so nothing pops or paints half-loaded. */
+export function Img(p: { src?: string; class?: string; alt?: string }) {
+  const [ready, setReady] = createSignal(false)
+  createEffect(() => { p.src; setReady(false) })
+  return <Show when={p.src}><img class={p.class} classList={{ ready: ready() }} src={p.src} alt={p.alt ?? ''} decoding="async" draggable={false} onLoad={() => setReady(true)} /></Show>
+}
+
+export type CardKind = 'poster' | 'wide'
+export const CARD = { poster: { w: 232, h: 348, gap: 28 }, wide: { w: 416, h: 234, gap: 32 } }
+
+export function Card(p: { item: Item; kind: CardKind; x?: number; caption?: boolean; onPress: () => void; onHold?: () => void; onFocus?: () => void; first?: boolean }) {
+  const src = () => (p.kind === 'poster' ? art.poster(p.item) : art.wide(p.item))
+  return (
+    <Press class={`card ${p.kind}`} label={p.item.Name} first={p.first} style={p.x === undefined ? undefined : { transform: `translateX(${p.x}px)` }} onPress={p.onPress} onHold={p.onHold} onFocus={p.onFocus}>
+      <div class="art">
+        <div class="blank">{p.item.Name}</div>
+        <Img src={src()} />
+        <Show when={art.progress(p.item) > 0}><div class="bar"><i style={{ transform: `scaleX(${art.progress(p.item)})` }} /></div></Show>
+        <Show when={p.item.UserData?.Played}><div class="seen"><Icon name="check" /></div></Show>
+      </div>
+      <Show when={p.caption}>
+        <div class="caption">
+          <b>{p.item.Type === 'Episode' && p.item.IndexNumber != null && !p.item.SeriesName ? `${p.item.IndexNumber}. ${p.item.Name}` : art.title(p.item)}</b>
+          <span>{[p.item.SeriesName ? art.episodeTag(p.item) : '', art.progress(p.item) ? '' : art.runtime(p.item.RunTimeTicks)].filter(Boolean).join(' · ')}</span>
+        </div>
+      </Show>
+    </Press>
+  )
+}
+
+/** A horizontal shelf. Only the cards near the focused one exist, so long shelves cost nothing extra. */
+export function Shelf(p: { title: string; items: Item[]; kind: CardKind; caption?: boolean; start?: number; onPress: (i: Item) => void; onHold?: (i: Item) => void; onFocus?: (i: Item) => void }) {
+  const [at, setAt] = createSignal(Math.max(0, p.start ?? 0))
+  createEffect(() => setAt(Math.max(0, p.start ?? 0)))
+  onLeft(() => setAt(Math.max(0, p.start ?? 0)))
+  const c = () => CARD[p.kind], step = () => c().w + c().gap
+  const fit = () => Math.floor(1760 / step())
+  const lead = () => Math.max(0, Math.min(at(), p.items.length - fit()))
+  const from = () => Math.max(0, lead() - 2)
+  const shown = createMemo(() => p.items.slice(from(), lead() + fit() + 3))
+  return (
+    <Show when={p.items.length}>
+      <section class="shelf">
+        <h2>{p.title}</h2>
+        <div class="track" data-group="row" style={{ height: `${c().h + (p.caption ? 84 : 0)}px`, transform: `translateX(${-lead() * step()}px)` }}>
+          <For each={shown()}>{(it, i) => {
+            const n = () => from() + i()
+            return <Card item={it} kind={p.kind} caption={p.caption} x={n() * step()} first={n() === at()} onPress={() => p.onPress(it)} onHold={p.onHold && (() => p.onHold!(it))} onFocus={() => { setAt(n()); p.onFocus?.(it) }} />
+          }}</For>
+        </div>
+      </section>
+    </Show>
+  )
+}
+
+/** Slides its content so the section holding focus sits at that section's data-anchor. */
+export function Scroller(p: { children: JSX.Element; class?: string; anchor: number; clamp?: boolean; onScroll?: (y: number) => void }) {
+  let inner!: HTMLDivElement
+  const [y, setY] = createSignal(0)
+  onLeft(() => setY(0))
+  return (
+    <div class={`scroller ${p.class ?? ''}`}>
+      <div ref={inner} class="inner" style={{ transform: `translateY(${-y()}px)` }} onFocusIn={(e) => {
+        const s = Array.from(inner.children).find((x) => x.contains(e.target)) as HTMLElement | undefined
+        if (!s) return
+        const wanted = s.offsetTop - Number(s.dataset.anchor ?? p.anchor)
+        const next = Math.max(0, p.clamp ? Math.min(wanted, inner.offsetHeight - inner.parentElement!.offsetHeight) : wanted)
+        setY(next); p.onScroll?.(next)
+      }}>{p.children}</div>
+    </div>
+  )
+}
+
+/** How long focus rests on a title before its text and then its picture show. */
+export const TEXT_REST_MS = 180, ART_REST_MS = 380
+/** The focused item once focus has rested on it, so moving quickly along a shelf redraws nothing else. */
+export function settled<T>(value: () => T | undefined, ms: number) {
+  const [out, setOut] = createSignal<T | undefined>(value())
+  createEffect(() => {
+    const v = value()
+    if (untrack(out) === undefined) { setOut(() => v); return }
+    const timer = setTimeout(() => setOut(() => v), ms)
+    onCleanup(() => clearTimeout(timer))
+  })
+  return out
+}
+
+/**
+ * Full-screen artwork that cross-fades. The TV composes this page in 4K, where every see-through
+ * full-screen layer costs frames. So the shading is painted into the picture and each canvas is
+ * opaque: at rest one layer is drawn, during a fade two.
+ */
+export function Backdrop(p: { item?: Item; ambient?: boolean }) {
+  const pics: HTMLCanvasElement[] = []
+  let soft!: HTMLCanvasElement, front = 0, shownKey = ''
+  const put = (c: HTMLCanvasElement, b: ImageBitmap) => (c.getContext('bitmaprenderer', { alpha: false }) as ImageBitmapRenderingContext).transferFromImageBitmap(b)
+  onMount(() => createEffect(() => {
+    const it = p.item
+    if (!it) return
+    const src = art.backdrop(it, W), any = src ?? art.wide(it, W), key = any ?? 'none'
+    if (key === shownKey) return
+    onCleanup(paint(any, !src, (r) => {
+      shownKey = key
+      front ^= 1
+      const top = pics[front], under = pics[front ^ 1]
+      put(top, r.sharp); put(soft, r.soft)
+      under.style.zIndex = '0'; top.style.zIndex = '1'
+      top.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, easing: 'ease-out' })
+    }))
+  }))
+  return (
+    <div class="backdrop">
+      <canvas width={W} height={H} ref={(c) => pics.push(c)} /><canvas width={W} height={H} ref={(c) => pics.push(c)} />
+      <canvas width={W} height={H} ref={soft} class="soft" classList={{ on: p.ambient }} />
+    </div>
+  )
+}
+
+/** Title artwork when the server has it, else the name set in type. */
+export function Title(p: { item: Item }) {
+  const [bad, setBad] = createSignal(false)
+  createEffect(() => { p.item; setBad(false) })
+  return (
+    <Show when={!bad() && art.logo(p.item)} fallback={<h1 class="wordmark" classList={{ long: art.breadth(art.title(p.item)) > 22 }}>{art.title(p.item)}</h1>}>
+      {(src) => <img class="logo" src={src()} alt={art.title(p.item)} onError={() => setBad(true)} />}
+    </Show>
+  )
+}
+
+export function Facts(p: { item: Item }) {
+  const list = () => [p.item.Type === 'Episode' ? art.episodeTag(p.item) : '', String(p.item.ProductionYear ?? ''), p.item.Type === 'Series' ? (p.item.RecursiveItemCount ? t('episodeCount', p.item.RecursiveItemCount) : '') : art.runtime(p.item.RunTimeTicks), art.genres(p.item).slice(0, 2).join(', ')].filter(Boolean)
+  return (
+    <div class="facts">
+      <Show when={rating(p.item)}>{(r) => <span class="score"><Icon name="star" />{r().toFixed(1)}</span>}</Show>
+      <For each={list()}>{(x) => <span>{x}</span>}</For>
+      <Show when={p.item.OfficialRating}><span class="cert">{p.item.OfficialRating}</span></Show>
+      <Show when={art.quality(p.item)}><span class="cert">{art.quality(p.item)}</span></Show>
+    </div>
+  )
+}
+
+/** Who made it and who is in it, on one line. */
+export function Credits(p: { item: Item }) {
+  const names = (type: string) => (p.item.People ?? []).filter((x) => x.Type === type).map((x) => x.Name).join(t('comma'))
+  const Part = (q: { label: string; names: string }) => <Show when={q.names}><span><em>{q.label}</em> {q.names}</span></Show>
+  return <Show when={names('Director') || names('Actor')}><p class="credits"><Part label={t('director')} names={names('Director')} /><Part label={t('starring')} names={names('Actor')} /></p></Show>
+}
+
+export interface Choice { label: string; detail?: string; selected?: boolean; pick: () => void }
+export function Menu(p: { title: string; choices: Choice[]; onClose: () => void }) {
+  let el!: HTMLDivElement
+  const before = document.activeElement as HTMLElement | null
+  onMount(() => { focusFirst(el); el.querySelector<HTMLElement>('.selected')?.scrollIntoView({ block: 'center' }) })
+  onCleanup(onKeys((e) => { if (isBack(e)) { p.onClose(); return true } }))
+  onCleanup(() => queueMicrotask(() => { if (before?.isConnected) focus(before) }))
+  const picked = () => Math.max(0, p.choices.findIndex((c) => c.selected))
+  return (
+    <div class="menu" ref={el} data-scope>
+      <h3>{p.title}</h3>
+      <div class="list" data-group="col">
+        <For each={p.choices}>{(c, i) => (
+          <Press class="choice" selected={c.selected} autofocus={i() === picked()} onFocus={() => (el.querySelectorAll('.choice')[i()] as HTMLElement).scrollIntoView({ block: 'nearest', behavior: 'smooth' })} onPress={() => { c.pick(); p.onClose() }}>
+            <Icon name="check" /><div><b>{c.label}</b><Show when={c.detail}><span>{c.detail}</span></Show></div>
+          </Press>
+        )}</For>
+      </div>
+    </div>
+  )
+}
+
+const HEART = 'M12 20.2C5.6 15.9 3.2 12.6 3.2 9.2a4.7 4.7 0 0 1 8.8-2.3 4.7 4.7 0 0 1 8.8 2.3c0 3.4-2.4 6.7-8.8 11z'
+const PATHS = {
+  check: 'M4.5 12.5l5 5 10-11', star: 'M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.2 6.1L12 16.9 6.5 19.9l1.2-6.1L3.2 9.6l6.1-.8z', play: 'M7 4.5v15l13-7.5z', pause: 'M7 5h3.6v14H7zM13.4 5H17v14h-3.6z',
+  plus: 'M12 5v14M5 12h14', heart: HEART, hearted: HEART, search: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.4 15.4L20.5 20.5', restart: 'M5 12a7 7 0 1 0 2.2-5.1M5 4.5v4.2h4.2',
+  speed: 'M4.6 17a8.5 8.5 0 1 1 14.8 0M12 13.5l3.6-4.4', audio: 'M4 9.5v5h3.4L12 18.5v-13L7.4 9.5zM15.3 9a4.2 4.2 0 0 1 0 6M17.9 6.4a8 8 0 0 1 0 11.2', subtitles: 'M4 5.5h16v13H4zM7 11h5M14.5 11H17M7 14.8h2.5M12 14.8h5', next: 'M5.5 5v14l10-7zM18 5v14', layers: 'M12 4l8.5 4.5L12 13 3.5 8.5zM3.5 13L12 17.5 20.5 13',
+}
+const SOLID = new Set(['play', 'pause', 'star', 'next', 'hearted'])
+export function Icon(p: { name: keyof typeof PATHS }) {
+  return <svg class="icon" classList={{ solid: SOLID.has(p.name) }} viewBox="0 0 24 24" aria-hidden="true"><path d={PATHS[p.name]} /></svg>
+}

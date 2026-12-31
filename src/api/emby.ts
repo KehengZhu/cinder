@@ -1,0 +1,120 @@
+import type { Item, ItemPage, LibraryQuery, MediaServer, MediaSource, PlaybackReport, Session } from './types'
+import { deviceProfile } from './profile'
+import { identity, inOrder, merge, providerId, type Version } from './versions'
+
+const CLIENT = 'Cinder'
+const VERSION = __VERSION__
+const CARD_FIELDS = 'BasicSyncInfo,ProductionYear,Overview,Genres,CommunityRating,OfficialRating,RunTimeTicks,PremiereDate,ProviderIds'
+
+export const deviceId = (() => {
+  let id = localStorage.getItem('cinder.device')
+  if (!id) {
+    id = 'cinder-' + Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('')
+    localStorage.setItem('cinder.device', id)
+  }
+  return id
+})()
+
+const authHeader = () => `Emby Client="${CLIENT}", Device="LG TV", DeviceId="${deviceId}", Version="${VERSION}"`
+
+export class HttpError extends Error {
+  constructor(public status: number, path: string) { super(`HTTP ${status} for ${path}`) }
+}
+
+async function request<T>(server: string, path: string, init: { method?: string; body?: unknown; token?: string; timeout?: number } = {}): Promise<T> {
+  const headers: Record<string, string> = { 'X-Emby-Authorization': authHeader(), Accept: 'application/json' }
+  if (init.token) headers['X-Emby-Token'] = init.token
+  if (init.body !== undefined) headers['Content-Type'] = 'application/json'
+  const res = await fetch(`${server}/emby${path}`, {
+    method: init.method ?? 'GET', headers,
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    signal: AbortSignal.timeout(init.timeout ?? 20000),
+  })
+  if (!res.ok) throw new HttpError(res.status, path.split('?')[0])
+  const text = await res.text()
+  return (text ? JSON.parse(text) : undefined) as T
+}
+
+/** Addresses to try, in order, for what the user typed. */
+export function serverCandidates(input: string): string[] {
+  const s = input.trim().replace(/\/+$/, '').replace(/\/(emby|web.*)$/i, '')
+  const hasPort = /:\d+$/.test(s)
+  if (/^https?:\/\//i.test(s)) return hasPort ? [s] : [s, `${s}:${/^https/i.test(s) ? 8920 : 8096}`]
+  return hasPort ? [`http://${s}`, `https://${s}`] : [`https://${s}`, `http://${s}:8096`, `http://${s}`]
+}
+
+export async function signIn(input: string, user: string, password: string): Promise<Session> {
+  let last: unknown = new Error('No address')
+  for (const server of serverCandidates(input)) {
+    let info: { ServerName?: string; Id?: string }
+    try {
+      // Port 80 is often a web server that redirects elsewhere. A redirect would turn the sign-in
+      // POST into a GET, so only an address that answers for itself counts.
+      const res = await fetch(`${server}/emby/System/Info/Public`, { redirect: 'error', signal: AbortSignal.timeout(6000) })
+      info = await res.json()
+      if (!info.Id) throw new Error('Not an Emby server')
+    } catch (e) { last = e; continue }
+    const r = await request<{ User: { Id: string; Name: string }; AccessToken: string }>(server, '/Users/AuthenticateByName', { method: 'POST', body: { Username: user, Pw: password } })
+    return { server, token: r.AccessToken, userId: r.User.Id, userName: r.User.Name, serverName: info.ServerName ?? server }
+  }
+  throw last
+}
+
+export function createEmby(s: Session, onExpired: () => void): MediaServer {
+  const call = async <T>(path: string, method = 'GET', body?: unknown): Promise<T> => {
+    try { return await request<T>(s.server, path, { method, body, token: s.token }) } catch (e) {
+      if (e instanceof HttpError && e.status === 401) onExpired()
+      throw e
+    }
+  }
+  const q = (o: Record<string, string | number | boolean | undefined>) =>
+    '?' + Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&')
+  const items = (p: Promise<ItemPage>) => p.then((r) => r.Items)
+  const titles = (p: Promise<ItemPage>) => items(p).then(merge)
+  const U = `/Users/${s.userId}`
+
+  return {
+    views: () => items(call(`${U}/Views`)),
+    resume: () => titles(call(`${U}/Items/Resume${q({ Limit: 20, MediaTypes: 'Video', Recursive: true, Fields: CARD_FIELDS })}`)),
+    nextUp: (seriesId) => titles(call(`/Shows/NextUp${q({ UserId: s.userId, SeriesId: seriesId, Limit: seriesId ? 1 : 20, Fields: CARD_FIELDS })}`)),
+    latest: (parentId) => call<Item[]>(`${U}/Items/Latest${q({ ParentId: parentId, Limit: 20, Fields: CARD_FIELDS, GroupItems: true })}`).then(merge),
+    library: (l: LibraryQuery) => call(`${U}/Items${q({ ParentId: l.parentId, Filters: l.favorites ? 'IsFavorite' : undefined, IncludeItemTypes: l.types, Recursive: true, StartIndex: l.start, Limit: l.limit, SortBy: l.sortBy, SortOrder: l.sortOrder, Fields: CARD_FIELDS })}`),
+    search: (term) => titles(call(`${U}/Items${q({ SearchTerm: term, IncludeItemTypes: 'Movie,Series,Episode', Recursive: true, Limit: 40, Fields: CARD_FIELDS })}`)),
+    item: (id) => call(`${U}/Items/${id}`),
+    seasons: (id) => items(call(`/Shows/${id}/Seasons${q({ UserId: s.userId })}`)),
+    episodes: (id, seasonId) => items(call(`/Shows/${id}/Episodes${q({ UserId: s.userId, SeasonId: seasonId, Fields: CARD_FIELDS })}`)),
+    similar: (id) => titles(call(`/Items/${id}/Similar${q({ UserId: s.userId, Limit: 16, Fields: CARD_FIELDS })}`)),
+    byProviderIds: async (type, wanted) => {
+      const ids = wanted.flatMap((w) => [w.imdb && `imdb.${w.imdb}`, w.tmdb && `tmdb.${w.tmdb}`].filter(Boolean))
+      if (!ids.length) return []
+      const Fields = `${CARD_FIELDS},People,${type === 'Movie' ? 'MediaSources' : 'RecursiveItemCount'}`
+      return inOrder(wanted, await items(call(`${U}/Items${q({ AnyProviderIdEquals: ids.join(','), IncludeItemTypes: type, Recursive: true, Limit: 400, Fields })}`)))
+    },
+    versions: async (item) => {
+      const id = providerId(item)
+      const found = id ? (await items(call(`${U}/Items${q({ AnyProviderIdEquals: id, IncludeItemTypes: item.Type, Recursive: true, Limit: 12, Fields: 'ProviderIds,MediaSources,ProductionYear' })}`))).filter((i) => identity(i) === identity(item)) : []
+      const copies = found.some((i) => i.Id === item.Id) ? found : [item, ...found]
+      if (item.Type !== 'Series') return copies.flatMap((i): Version[] => (i.MediaSources ?? []).map((source) => ({ key: `${i.Id}:${source.Id}`, item: i, source })))
+      if (copies.length < 2) return [{ key: item.Id, item }]
+      return Promise.all(copies.map(async (i): Promise<Version> => {
+        const page = await call<ItemPage>(`/Shows/${i.Id}/Episodes${q({ UserId: s.userId, Limit: 1, Fields: 'MediaSources' })}`).catch(() => undefined)
+        return { key: i.Id, item: i, source: page?.Items[0]?.MediaSources?.[0], episodes: page?.TotalRecordCount }
+      }))
+    },
+    setFavorite: (id, on) => call(`${U}/FavoriteItems/${id}`, on ? 'POST' : 'DELETE'),
+    setPlayed: (id, on) => call(`${U}/PlayedItems/${id}`, on ? 'POST' : 'DELETE'),
+    playback: async (id) => {
+      const r = await call<{ MediaSources: MediaSource[]; PlaySessionId: string }>(`/Items/${id}/PlaybackInfo${q({ UserId: s.userId, IsPlayback: true, AutoOpenLiveStream: false })}`, 'POST', { DeviceProfile: deviceProfile })
+      return { sources: r.MediaSources ?? [], playSessionId: r.PlaySessionId }
+    },
+    // The server never transcodes, so the original file is always what plays.
+    streamUrl: (itemId, src, playSessionId) => `${s.server}/emby/Videos/${itemId}/stream${q({ Static: true, MediaSourceId: src.Id, DeviceId: deviceId, PlaySessionId: playSessionId, api_key: s.token })}`,
+    subtitleUrl: (itemId, sourceId, index) => `${s.server}/emby/Videos/${itemId}/${sourceId}/Subtitles/${index}/Stream.vtt${q({ api_key: s.token })}`,
+    report: (kind, r: PlaybackReport) => call(`/Sessions/Playing${kind === 'start' ? '' : kind === 'progress' ? '/Progress' : '/Stopped'}`, 'POST', {
+      ItemId: r.itemId, MediaSourceId: r.sourceId, PlaySessionId: r.playSessionId, PositionTicks: Math.round(r.positionTicks),
+      IsPaused: r.paused, PlaybackRate: r.rate, AudioStreamIndex: r.audioIndex, SubtitleStreamIndex: r.subtitleIndex, PlayMethod: 'DirectStream', CanSeek: true,
+      EventName: kind === 'progress' ? 'timeupdate' : undefined,
+    }),
+    image: (id, kind, tag, width) => `${s.server}/emby/Items/${id}/Images/${kind}${q({ maxWidth: width, quality: kind === 'Logo' ? undefined : 88, tag })}`,
+  }
+}

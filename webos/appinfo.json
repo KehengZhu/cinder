@@ -1,0 +1,18 @@
+{
+  "id": "app.cinder.tv",
+  "version": "0.2.0",
+  "vendor": "Cinder",
+  "type": "web",
+  "main": "index.html",
+  "title": "Cinder",
+  "appDescription": "A fast, cinematic Emby client",
+  "resolution": "1920x1080",
+  "icon": "icon-80.png",
+  "largeIcon": "icon-130.png",
+  "splashBackground": "splash.png",
+  "bgColor": "#08080a",
+  "iconColor": "#08080a",
+  "disableBackHistoryAPI": true,
+  "handlesRelaunch": false,
+  "requiredACG": []
+}

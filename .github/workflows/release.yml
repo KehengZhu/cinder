@@ -1,0 +1,30 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+  actions: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Check that the tag matches package.json
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - run: npm ci
+      - run: npm run package
+      - name: Take the release notes from the changelog
+        run: |
+          awk -v v="${GITHUB_REF_NAME#v}" '/^## /{on=($2==v); next} on' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md
+          printf '\n---\n\n**Install:** add `https://kehengzhu.github.io/cinder/repo.json` as a repository in the Homebrew Channel, or install the `.ipk` below with webOS Dev Manager. [Full instructions](https://github.com/%s#install)\n' "$GITHUB_REPOSITORY" >> notes.md
+      - run: gh release create "$GITHUB_REF_NAME" out/*.ipk out/*.manifest.json --title "Cinder ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag
+      # A release made with this token starts no other workflow by itself.
+      - run: gh workflow run pages.yml --ref main

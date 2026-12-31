@@ -1,0 +1,9 @@
+node_modules/
+dist/
+out/
+_site/
+.cache/
+*.ipk
+*.log
+.env*
+.DS_Store

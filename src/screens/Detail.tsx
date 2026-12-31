@@ -1,0 +1,144 @@
+import { createEffect, createMemo, createResource, createSignal, For, on, Show } from 'solid-js'
+import type { Item, MediaSource } from '../api/types'
+import { range, remember, remembered, resolution, type Version } from '../api/versions'
+import { focusWhen } from '../App'
+import { better } from '../player/source'
+import { languages } from '../player/subtitles'
+import { streamsOf } from '../player/tracks'
+import { libraryVersion, push, server, toast, touchFavorites, touchLibrary } from '../state/app'
+import { t } from '../state/i18n'
+import * as art from '../ui/art'
+import { Backdrop, Facts, Icon, Img, Menu, Press, Scroller, Shelf, Title } from '../ui/kit'
+
+const SUBTITLES = { dual: 'dualSubs', zh: 'zhSubs', en: 'enSubs', none: 'noSubs' } as const
+const spoken = (s: MediaSource) => languages(streamsOf(s, 'Subtitle'))
+const label = (v: Version) => [resolution(v.source), v.source && range(v.source)].filter(Boolean).join(' · ') || v.item.Name
+const VERSIONS_WAIT_MS = 1500
+
+export default function Detail(p: { item: Item }) {
+  let el!: HTMLDivElement
+  const seriesId = p.item.Type === 'Series' ? p.item.Id : p.item.SeriesId
+  const isShow = !!seriesId, baseId = seriesId ?? p.item.Id
+  const [full, { refetch, mutate }] = createResource(() => server().item(baseId).catch(() => undefined))
+  const item = () => full.latest ?? p.item
+
+  // Every quality of this title on the server, as one list.
+  const loading = (async () => {
+    const it = (await server().item(baseId).catch(() => undefined)) ?? { ...p.item, Id: baseId }
+    return server().versions(it).catch((): Version[] => [{ key: baseId, item: it, source: it.MediaSources?.[0] }])
+  })()
+  const [versions] = createResource(() => loading)
+  const [picked, setPicked] = createSignal<string>()
+  const version = createMemo(() => {
+    const list = versions.latest
+    if (!list?.length) return undefined
+    const last = remembered(item())
+    const top = [...list].sort((a, b) => (b.episodes ?? 0) - (a.episodes ?? 0) || better(a.source, b.source))[0]
+    const place = (v: Version) => v.item.UserData?.PlaybackPositionTicks ?? 0
+    // Servers often keep one place for all copies. A copy with a place of its own goes on in that copy.
+    const begun = (v: Version) => !!place(v) && place(v) !== place(top)
+    const copy = list.find((v) => v.item.Id === last?.item && (isShow || !last?.source || v.source?.Id === last.source))
+    return list.find((v) => v.key === picked())
+      // An episode opens in the copy of the show it came from.
+      ?? (p.item.Type === 'Episode' ? list.find((v) => v.item.Id === seriesId) : undefined)
+      ?? (copy && (isShow || last?.byHand || begun(copy)) ? copy : undefined)
+      ?? (isShow ? undefined : list.find((v) => v.item.Id === p.item.Id && begun(v)))
+      ?? top
+  })
+  const showId = createMemo(() => (isShow && !versions.loading ? version()?.item.Id ?? seriesId : undefined))
+
+  // A show plays the episode the user came from, else the next one to watch.
+  const [target, tr] = createResource(showId, async (id) => {
+    const from = p.item.Type === 'Episode' ? p.item : undefined
+    if (from && id === seriesId) return server().item(from.Id).catch(() => from)
+    const all = () => server().episodes(id).catch(() => [] as Item[])
+    if (from) return (await all()).find((e) => e.IndexNumber === from.IndexNumber && e.ParentIndexNumber === from.ParentIndexNumber) ?? (await all())[0]
+    return (await server().nextUp(id).catch(() => []))[0] ?? (await all())[0]
+  })
+  const [seasons] = createResource(showId, (id) => server().seasons(id).catch(() => [] as Item[]))
+  const [season, setSeason] = createSignal<string>()
+  createEffect(() => {
+    const list = seasons()
+    if (target.loading || !list?.length || list.some((s) => s.Id === season())) return
+    setSeason((list.find((s) => s.Id === target.latest?.SeasonId) ?? list[0]).Id)
+  })
+  const [episodes, er] = createResource(season, (id) => server().episodes(showId()!, id).catch(() => []))
+  const [similar] = createResource(() => server().similar(baseId).catch(() => []))
+  createEffect(on(libraryVersion, () => { refetch(); if (showId()) tr.refetch(); if (season()) er.refetch() }, { defer: true }))
+  focusWhen(() => (isShow ? showId() && !target.loading : true), () => el)
+
+  const [deep, setDeep] = createSignal(false)
+  const [choosing, setChoosing] = createSignal(false)
+  const what = createMemo(() => (isShow ? target.latest : item()))
+  const start = () => art.seconds(what()?.UserData?.PlaybackPositionTicks)
+  async function play(it: Item | undefined, from: number) {
+    if (!it) return
+    // Right after opening, the other versions may still be on their way.
+    if (versions.loading) await Promise.race([loading, new Promise((r) => setTimeout(r, VERSIONS_WAIT_MS))])
+    const v = version()
+    if (isShow) { if (v) remember(item(), { item: v.item.Id }); push({ name: 'player', item: it, start: from }) }
+    else push({ name: 'player', item: v ? { ...it, Id: v.item.Id } : it, start: from, sourceId: v?.source?.Id })
+  }
+
+  const flip = async (key: 'IsFavorite' | 'Played') => {
+    const was = item(), on = !was.UserData?.[key]
+    mutate({ ...was, UserData: { ...was.UserData, [key]: on } })
+    try { await (key === 'Played' ? server().setPlayed(was.Id, on) : server().setFavorite(was.Id, on)); if (key === 'IsFavorite') touchFavorites(); else touchLibrary() } catch { mutate(was); toast(t('failed')) }
+  }
+
+  return (
+    <div class="detail" ref={el}>
+      <Backdrop item={item()} ambient={deep()} />
+      <Scroller anchor={150} clamp onScroll={(y) => setDeep(y > 0)}>
+        <header data-anchor="9999" classList={{ gone: deep() }}>
+          <Title item={item()} />
+          <Facts item={item()} />
+          <p class="overview">{art.overview(item())}</p>
+          <div class="actions" data-group="row">
+            <Press class="pill main" first onPress={() => play(what(), start())}>
+              <Icon name="play" />
+              <span>{start() ? t('resume') : t('play')}{isShow && what() ? ` ${art.episodeTag(what()!)}` : ''}</span>
+              <Show when={what() && art.progress(what()!)}><span class="left"><i style={{ transform: `scaleX(${art.progress(what()!)})` }} /></span></Show>
+            </Press>
+            <Show when={start()}><Press class="disc" label={t('playFromStart')} onPress={() => play(what(), 0)}><Icon name="restart" /><em>{t('playFromStart')}</em></Press></Show>
+            <Press class="disc" label={t('favorite')} selected={item().UserData?.IsFavorite} onPress={() => flip('IsFavorite')}><Icon name={item().UserData?.IsFavorite ? 'hearted' : 'heart'} /><em>{t(item().UserData?.IsFavorite ? 'favorite' : 'addFavorite')}</em></Press>
+            <Press class="disc" label={t('watched')} selected={item().UserData?.Played} onPress={() => flip('Played')}><Icon name="check" /><em>{t(item().UserData?.Played ? 'watched' : 'markWatched')}</em></Press>
+<Show when={(versions.latest?.length ?? 0) > 1 && version()}>{(v) => <Press class="pill version" label={t('version')} onPress={() => setChoosing(true)}><Icon name="layers" /><span>{label(v())}</span></Press>}</Show>
+          </div>
+        </header>
+
+        <Show when={isShow && seasons()?.length}>
+          <section class="episodes">
+            <Show when={seasons()!.length > 1} fallback={<h2>{t('episodes')}</h2>}>
+              <div class="seasons" data-group="row">
+                <For each={seasons()}>{(s) => <Press class="tab" selected={season() === s.Id} first={season() === s.Id} onPress={() => setSeason(s.Id)}>{s.IndexNumber ? t('season', s.IndexNumber) : s.Name}</Press>}</For>
+              </div>
+            </Show>
+            <Show when={episodes.latest}><Shelf title="" items={episodes.latest!.map((e) => ({ ...e, SeriesName: undefined }))} kind="wide" caption start={episodes.latest!.findIndex((e) => e.Id === target.latest?.Id)} onPress={(e) => play(e, art.seconds(e.UserData?.PlaybackPositionTicks))} /></Show>
+          </section>
+        </Show>
+
+        <Show when={item().People?.length}>
+          <section class="shelf">
+            <h2>{t('cast')}</h2>
+            <div class="cast">
+              <For each={item().People!.slice(0, 9)}>{(x) => (
+                <div class="person">
+                  <div class="face"><span>{x.Name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span><Img src={x.PrimaryImageTag && server().image(x.Id, 'Primary', x.PrimaryImageTag, 260)} /></div>
+                  <b>{x.Name}</b><small>{x.Role || x.Type}</small>
+                </div>
+              )}</For>
+            </div>
+          </section>
+        </Show>
+        <div data-anchor="500"><Shelf title={t('similar')} items={similar() ?? []} kind="poster" onPress={(i) => push({ name: 'detail', item: i })} /></div>
+      </Scroller>
+      <Show when={choosing()}>
+        <Menu title={t('version')} onClose={() => setChoosing(false)} choices={(versions.latest ?? []).map((v) => ({
+          label: label(v), selected: v === version(), pick: () => { setPicked(v.key); remember(item(), { item: v.item.Id, source: isShow ? undefined : v.source?.Id, byHand: true }) },
+          detail: [v.episodes && t('episodeCount', v.episodes), v.source?.MediaStreams?.find((m) => m.Type === 'Video')?.Codec?.toUpperCase(), !isShow && v.source?.Size && `${(v.source.Size / 1e9).toFixed(1)} GB`, v.source && t(SUBTITLES[spoken(v.source)])].filter(Boolean).join(' · '),
+        }))} />
+      </Show>
+    </div>
+  )
+}

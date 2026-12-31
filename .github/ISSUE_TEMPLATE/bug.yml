@@ -1,0 +1,30 @@
+name: Bug report / 问题反馈
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened? / 发生了什么？
+      description: What did you do, what did you expect, and what did you see? Please leave out your server's address and password.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Cinder version / Cinder 版本
+      placeholder: 0.2.0
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: TV model and webOS version / 电视型号和 webOS 版本
+      placeholder: 65QNED85T, webOS 25
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Is the TV rooted? / 电视是否已 root？
+      options: ['Yes / 是', 'No / 否', 'Not sure / 不确定']
+  - type: textarea
+    attributes:
+      label: File details, for playback problems / 播放问题请附文件信息
+      description: Container, video and audio codecs, subtitles. Emby shows these under Media Info.

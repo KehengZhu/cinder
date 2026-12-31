@@ -1,0 +1,40 @@
+import { createSignal } from 'solid-js'
+
+const en = {
+  movies: 'Movies', shows: 'TV Shows', home: 'Home', search: 'Search', settings: 'Settings', continueWatching: 'Continue Watching', nextUp: 'Up Next', latestIn: 'New in {0}',
+  play: 'Play', resume: 'Resume', playFromStart: 'Play from Beginning', moreInfo: 'More Info', episodes: 'Episodes', season: 'Season {0}', episodeShort: 'S{0} E{1}',
+  watched: 'Watched', markWatched: 'Mark as Watched', addFavorite: 'Add to Favorites', favorite: 'In Favorites', cast: 'Cast & Crew', similar: 'More Like This', version: 'Version',
+  minutesLeft: '{0} min left', hoursMinutes: '{0} hr {1} min', minutes: '{0} min',
+  signIn: 'Sign In', server: 'Server Address', user: 'Username', password: 'Password', signingIn: 'Signing in…', welcome: 'Sign in to your Emby server',
+  badLogin: 'That username or password didn’t work.', noServer: 'Can’t reach that server. Check the address and try again.', signOut: 'Sign Out',
+  searchHint: 'Movies, shows and episodes', noResults: 'No results for “{0}”', empty: 'Nothing here yet', failed: 'Something went wrong', retry: 'Try Again',
+  sortName: 'Title', sortAdded: 'Recently Added', sortYear: 'Release Date', sortRating: 'Rating', trending: 'Trending Now', director: 'Director', starring: 'Starring', dolbyVision: 'Dolby Vision', comma: ', ', allIn: 'All {0}',
+  audio: 'Audio', subtitles: 'Subtitles', speed: 'Speed', off: 'Off', nextEpisode: 'Next Episode', skipIntro: 'Skip Intro', normal: 'Normal',
+  cantPlay: 'This TV can’t play this file, and the server doesn’t convert video.', speedFailed: 'Speed can’t be changed for this video', audioFailed: 'Couldn’t switch the audio track',
+  language: 'Language', hdrBoost: 'HDR Brightness Boost', hdrBoostHint: 'Lifts dark HDR video while it plays, then restores your picture settings', preferSdr: 'Prefer SDR Versions', preferSdrHint: 'Among versions of the same resolution',
+  autoNext: 'Play Next Episode Automatically', on: 'On', account: 'Account', endsAt: 'Ends at {0}',
+  favorites: 'Favorites', zhSubs: 'Chinese subtitles', enSubs: 'English subtitles', dualSubs: 'Chinese and English subtitles', noSubs: 'No subtitles', episodeCount: '{0} episodes', libraries: 'Libraries', dual: 'Chinese + English', loadingSubtitles: 'Loading subtitles…', back: 'Back', track: 'Track {0}', mandarin: 'Mandarin', cantonese: 'Cantonese', simplified: 'Simplified Chinese', traditional: 'Traditional Chinese', forced: 'Forced', subtitlesFailed: 'These subtitles can’t be shown',
+}
+export type Key = keyof typeof en
+
+const zh: Record<Key, string> = {
+  movies: '电影', shows: '剧集', home: '首页', search: '搜索', settings: '设置', continueWatching: '继续观看', nextUp: '接下来播放', latestIn: '{0} · 最近添加',
+  play: '播放', resume: '继续播放', playFromStart: '从头播放', moreInfo: '更多信息', episodes: '剧集', season: '第 {0} 季', episodeShort: '第 {0} 季 第 {1} 集',
+  watched: '已看完', markWatched: '标记为已看', addFavorite: '收藏', favorite: '已收藏', cast: '演职人员', similar: '相似内容', version: '版本',
+  minutesLeft: '剩余 {0} 分钟', hoursMinutes: '{0} 小时 {1} 分钟', minutes: '{0} 分钟',
+  signIn: '登录', server: '服务器地址', user: '用户名', password: '密码', signingIn: '正在登录…', welcome: '登录你的 Emby 服务器',
+  badLogin: '用户名或密码不正确。', noServer: '无法连接服务器，请检查地址后重试。', signOut: '退出登录',
+  searchHint: '电影、剧集和单集', noResults: '没有找到“{0}”', empty: '这里还没有内容', failed: '出了点问题', retry: '重试',
+  sortName: '标题', sortAdded: '最近添加', sortYear: '上映日期', sortRating: '评分', trending: '当下热门', director: '导演', starring: '主演', dolbyVision: '杜比视界', comma: '、', allIn: '全部{0}',
+  audio: '音轨', subtitles: '字幕', speed: '倍速', off: '关闭', nextEpisode: '下一集', skipIntro: '跳过片头', normal: '正常',
+  cantPlay: '电视无法播放此文件，服务器也不进行转码。', speedFailed: '此视频无法调整倍速', audioFailed: '无法切换音轨',
+  language: '语言', hdrBoost: 'HDR 提亮', hdrBoostHint: '播放偏暗的 HDR 视频时提亮画面，结束后恢复原设置', preferSdr: '优先 SDR 版本', preferSdrHint: '同一清晰度有多个版本时优先选用',
+  autoNext: '自动播放下一集', on: '开启', account: '账户', endsAt: '{0} 结束',
+  favorites: '收藏', zhSubs: '中文字幕', enSubs: '英文字幕', dualSubs: '中英字幕', noSubs: '无字幕', episodeCount: '{0} 集', libraries: '媒体库', dual: '中英双语', loadingSubtitles: '正在加载字幕…', back: '返回', track: '轨道 {0}', mandarin: '国语', cantonese: '粤语', simplified: '简体中文', traditional: '繁体中文', forced: '强制', subtitlesFailed: '无法显示此字幕',
+}
+
+export type Lang = 'en' | 'zh'
+const [lang, setLangSignal] = createSignal<Lang>(localStorage.getItem('cinder.lang') === 'zh' ? 'zh' : 'en')
+export { lang }
+export function setLang(l: Lang) { localStorage.setItem('cinder.lang', l); document.documentElement.lang = l === 'zh' ? 'zh-CN' : 'en'; setLangSignal(l) }
+export const t = (k: Key, ...a: (string | number)[]) => (lang() === 'zh' ? zh : en)[k].replace(/\{(\d)\}/g, (_, i) => String(a[+i] ?? ''))

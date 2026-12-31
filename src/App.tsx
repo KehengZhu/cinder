@@ -1,0 +1,152 @@
+import { batch, createEffect, createMemo, createResource, createSignal, For, Match, onCleanup, onMount, Show, Switch, type JSX } from 'solid-js'
+import type { Item } from './api/types'
+import { focusFirst, isBack, onKeys } from './nav/focus'
+import { BY_ADDED, FAVORITES, firstPage, lastPage } from './state/library'
+import { refreshTrending } from './state/trending'
+import { exitApp } from './platform/webos'
+import { pop, server, session, stack, toastText } from './state/app'
+import { t } from './state/i18n'
+import { Icon, Press, Shown } from './ui/kit'
+import Detail from './screens/Detail'
+import Home from './screens/Home'
+import Libraries from './screens/Libraries'
+import Library from './screens/Library'
+import Login from './screens/Login'
+import Player from './screens/Player'
+import Search from './screens/Search'
+import Settings from './screens/Settings'
+
+export function App() {
+  return (
+    <>
+      <Show when={session()} fallback={<Login />} keyed><Shell /></Show>
+      <div class="toast" classList={{ on: !!toastText() }} role="status">{toastText()}</div>
+    </>
+  )
+}
+
+const MAX_LIBRARY_TABS = 4
+// A tab opens once focus rests on it, so passing over tabs loads nothing.
+const REST_MS = 140, SLIDE_PX = 40, SLIDE_MS = 200, PREPARE_MS = 2500, QUIET_MS = 1000
+const VIDEO_LIBRARIES = new Set(['movies', 'tvshows', 'homevideos', 'boxsets', 'musicvideos'])
+
+function Shell() {
+  const [views] = createResource(async () => {
+    try { return (await server().views()).filter((v) => !v.CollectionType || VIDEO_LIBRARIES.has(v.CollectionType)) } catch { return [] as Item[] }
+  })
+  const [tab, setTab] = createSignal('home')
+  const [scrolled, setScrolled] = createSignal(false)
+  // With a handful of libraries each is a tab. With more, movies and shows are pooled and the rest sit one step away.
+  const many = () => (views()?.length ?? 0) > MAX_LIBRARY_TABS
+  const pooled = createMemo<Item[]>(() => [{ Id: '', Name: t('movies'), Type: 'All', CollectionType: 'movies' }, { Id: '', Name: t('shows'), Type: 'All', CollectionType: 'tvshows' }])
+  const tabs = createMemo(() => many() ? [{ id: 'all-movies', view: pooled()[0] }, { id: 'all-shows', view: pooled()[1] }] : (views() ?? []).map((v) => ({ id: v.Id, view: v })))
+  const favorites = createMemo<Item>(() => ({ Id: '', Name: t('favorites'), Type: FAVORITES }))
+  // Home, Libraries and the library tabs stay built and only hide, so switching between them builds, loads and lays out nothing.
+  const [built, setBuilt] = createSignal<ReadonlySet<string>>(new Set())
+  const build = (id: string) => setBuilt((s) => (s.has(id) ? s : new Set(s).add(id)))
+  let root!: HTMLDivElement, page!: HTMLDivElement
+
+  let resting = 0, waiting: string | undefined
+  const settle = () => { clearTimeout(resting); waiting = undefined }
+  onCleanup(settle)
+  const order = () => ['search', 'favorites', 'home', ...tabs().map((x) => x.id), 'libraries', 'settings']
+  const open = (id: string) => {
+    settle()
+    if (id === tab()) return
+    const side = order().indexOf(id) < order().indexOf(tab()) ? -1 : 1
+    batch(() => { setScrolled(false); build(id); setTab(id) })
+    // The page is one layer that the TV's compositor moves alone: no layout and no painting.
+    page.animate([{ opacity: 0, transform: `translateX(${side * SLIDE_PX}px)` }, { opacity: 1, transform: 'none' }], { duration: SLIDE_MS, easing: 'cubic-bezier(.22,.8,.24,1)' })
+  }
+  const rest = (id: string) => {
+    settle()
+    if (id !== tab()) { waiting = id; resting = window.setTimeout(() => open(id), REST_MS) }
+  }
+  /** Goes into a tab's page. One with nothing to focus yet takes focus itself as soon as it has. */
+  const enter = (id: string) => {
+    const here = id === tab()
+    open(id)
+    if (!focusFirst(page) && !here) (document.activeElement as HTMLElement | null)?.blur()
+  }
+  const Tab = (q: { id: string; glyph?: 'search' | 'heart'; name: string }) => (
+    <Press class={q.glyph ? 'tab glyph' : 'tab'} label={q.name} selected={tab() === q.id} first={tab() === q.id} onFocus={() => rest(q.id)} onPress={() => enter(q.id)}>{q.glyph ? <Icon name={q.glyph} /> : q.name}</Press>
+  )
+  onCleanup(onKeys((e) => {
+    // Down before the tab has opened means that tab, not the page still showing.
+    if (e.keyCode !== 40 || !waiting || !document.activeElement?.closest('nav')) return
+    enter(waiting)
+    return true
+  }))
+  // Once Home is up, the other tabs are fetched and built one by one, so even their first visit is only a switch.
+  // Building one holds the TV up for a moment, so it waits until no key has been pressed for a while and the pictures of
+  // the one before are in.
+  let pressed = 0, gone = false
+  onCleanup(onKeys(() => { pressed = performance.now() }))
+  const quiet = async () => { do await new Promise((r) => setTimeout(r, QUIET_MS / 4)); while (!gone && (stack().length || performance.now() - pressed < QUIET_MS || Array.from(page.querySelectorAll('img')).some((i) => !i.complete))) }
+  const prepare = setTimeout(async () => {
+    for (const { view } of tabs()) if (!lastPage(view, BY_ADDED)) await firstPage(view, BY_ADDED).catch(() => {})
+    await refreshTrending()
+    for (const id of [...tabs().map((x) => x.id), ...(many() ? ['libraries'] : [])]) { await quiet(); if (gone) return; build(id) }
+  }, PREPARE_MS)
+  // The TV may keep the app open for days.
+  const daily = setInterval(() => void refreshTrending(), 3_600_000)
+  onCleanup(() => { gone = true; clearTimeout(prepare); clearInterval(daily) })
+  const toNav = () => { root.querySelector<HTMLElement>('nav .selected')?.focus({ preventScroll: true }) }
+  onCleanup(onKeys((e) => {
+    if (!isBack(e)) return
+    if (e.repeat) return true
+    if (stack().length) pop()
+    else if (!document.activeElement?.closest('nav')) toNav()
+    else if (tab() !== 'home') open('home')
+    else exitApp()
+    return true
+  }))
+
+  const Pane = (q: { id: string; children: JSX.Element }) => <div class="pane" inert={tab() !== q.id}><Shown.Provider value={() => tab() === q.id}>{q.children}</Shown.Provider></div>
+
+  return (
+    <>
+      <div class="screen" ref={root} data-scope inert={stack().length > 0} classList={{ under: stack().length > 0 }}>
+        <nav classList={{ away: scrolled() }} onFocusIn={() => setScrolled(false)}>
+          <div class="tabs" data-group="row">
+            <Tab id="search" glyph="search" name={t('search')} />
+            <Tab id="favorites" glyph="heart" name={t('favorites')} />
+            <Tab id="home" name={t('home')} />
+            <For each={tabs()}>{(x) => <Tab id={x.id} name={x.view.Name} />}</For>
+            <Show when={many()}><Tab id="libraries" name={t('libraries')} /></Show>
+            <Tab id="settings" name={t('settings')} />
+          </div>
+        </nav>
+        <div class="page" ref={page}>
+        <Pane id="home"><Home views={views()} onScroll={(y) => setScrolled(y > 0)} /></Pane>
+        <For each={tabs()}>{(x) => <Show when={built().has(x.id)}><Pane id={x.id}><Library view={x.view} onScroll={(y) => setScrolled(y > 0)} /></Pane></Show>}</For>
+        <Show when={many() && built().has('libraries')}><Pane id="libraries"><Libraries views={views() ?? []} onScroll={(y) => setScrolled(y > 0)} /></Pane></Show>
+        <Switch>
+          <Match when={tab() === 'search'}><Search onScroll={(y) => setScrolled(y > 0)} /></Match>
+          <Match when={tab() === 'settings'}><Settings /></Match>
+          <Match when={tab() === 'favorites'}><Library view={favorites()} onScroll={(y) => setScrolled(y > 0)} /></Match>
+        </Switch>
+        </div>
+      </div>
+      <For each={stack()}>{(s, i) => {
+        const covered = () => i() < stack().length - 1
+        return (
+          <div class="screen over" classList={{ under: covered() }} data-scope inert={covered()}>
+            {s.name === 'detail' ? <Detail item={s.item} /> : s.name === 'library' ? <Library view={s.view} /> : <Player item={s.item} start={s.start} sourceId={s.sourceId} />}
+          </div>
+        )
+      }}</For>
+    </>
+  )
+}
+
+/** Gives a screen focus once its content exists, unless the user has already moved into it. */
+export function focusWhen(ready: () => unknown, el: () => HTMLElement | undefined) {
+  onMount(() => createEffect(() => {
+    if (!ready()) return
+    queueMicrotask(() => {
+      const root = el()
+      if (root && !root.closest('[inert]') && !root.contains(document.activeElement) && !document.activeElement?.closest('nav')) focusFirst(root)
+    })
+  }))
+}

@@ -1,0 +1,9 @@
+name: Feature request / 功能建议
+description: Something Cinder could do
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes:
+      label: What would you like to do, and why? / 你想做什么，为什么？
+    validations:
+      required: true

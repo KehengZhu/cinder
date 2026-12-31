@@ -1,0 +1,171 @@
+:root {
+  --bg: #0b0b0d; --text: #fff; --text-2: rgba(255,255,255,.68); --text-3: rgba(255,255,255,.45);
+  --fill: rgba(255,255,255,.13); --edge: 80px;
+  --ease: cubic-bezier(.22,.8,.24,1); --move: 420ms var(--ease);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); }
+body { color: var(--text); font: 500 28px/1.4 'Inter Variable', 'LG Smart UI', 'PingFang SC', 'Noto Sans SC', sans-serif; letter-spacing: -.011em; -webkit-font-smoothing: antialiased; user-select: none; }
+:lang(zh-CN) body, body:lang(zh-CN) { letter-spacing: 0; }
+:focus { outline: none; }
+[data-f] { cursor: pointer; }
+h1, h2, h3, b { font-weight: 650; }
+em { font-style: normal; }
+.icon { width: 36px; height: 36px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.icon.solid { fill: currentColor; stroke-width: 1; }
+
+.screen { position: absolute; inset: 0; overflow: hidden; background: var(--bg); }
+.screen.under { visibility: hidden; transition: visibility 0s 380ms; }
+.screen.over { animation: arrive 380ms var(--ease) both; }
+@keyframes arrive { from { opacity: 0; } }
+
+/* Tabs */
+nav { position: absolute; z-index: 5; inset: 0 0 auto; height: 150px; display: flex; justify-content: center; align-items: center; transition: transform var(--move), opacity 260ms; }
+nav.away { transform: translateY(-120px); opacity: 0; }
+.tabs, .sorts, .seasons { display: flex; gap: 6px; }
+.tab { height: 60px; padding: 0 28px; border-radius: 30px; display: flex; align-items: center; color: var(--text-2); font-size: 27px; font-weight: 600; white-space: nowrap; transition: transform var(--move), background-color 160ms, color 160ms; }
+.tab.glyph { padding: 0 16px; }
+.tab.selected { color: var(--text); background: var(--fill); }
+.tab:focus { color: #0b0b0d; background: #fff; transform: scale(1.06); }
+
+/* Artwork behind everything. The shading is painted into the canvases (see Backdrop). */
+.backdrop, .backdrop canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.backdrop { isolation: isolate; }
+.backdrop .soft { z-index: 2; opacity: 0; transition: opacity 420ms ease; }
+.backdrop .soft.on { opacity: 1; }
+
+.wordmark { font-size: 92px; line-height: 1.02; font-weight: 750; letter-spacing: -.035em; max-width: 1000px; text-wrap: balance; }
+.wordmark.long { font-size: 70px; }
+.logo { max-width: 620px; max-height: 190px; object-fit: contain; object-position: left bottom; display: block; }
+.facts { white-space: nowrap; display: flex; align-items: center; gap: 14px; color: var(--text-2); font-size: 27px; }
+.facts > span + span:not(.cert)::before { content: '·'; margin-right: 14px; color: var(--text-3); }
+.facts .score { display: inline-flex; align-items: center; gap: 7px; color: var(--text); font-weight: 600; }
+.facts .score .icon { width: 25px; height: 25px; }
+.facts .cert { border: 2px solid var(--text-3); border-radius: 7px; padding: 0 9px; font-size: 22px; line-height: 32px; }
+.overview { max-width: 880px; font-size: 28px; line-height: 1.46; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Home */
+.billboard { position: absolute; left: var(--edge); bottom: 510px; display: flex; flex-direction: column; align-items: flex-start; gap: 18px; animation: arrive 220ms ease-out both; }
+.billboard .overview { -webkit-line-clamp: 2; }
+.episode-name { font-size: 36px; font-weight: 600; line-height: 1.2; }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+.home .below { top: 596px; }
+
+.scroller { position: absolute; inset: 0; overflow: hidden; }
+.inner { position: relative; transition: transform var(--move); will-change: transform; padding-bottom: 80px; }
+.home .inner { padding-top: 16px; }
+
+/* Shelves and cards */
+.shelf { padding: 0 var(--edge) 44px; }
+.shelf h2, .episodes h2 { font-size: 31px; line-height: 40px; margin-bottom: 22px; }
+.shelf h2:empty { display: none; }
+.track { position: relative; transition: transform var(--move); }
+.track > .card { position: absolute; left: 0; top: 0; }
+.card.poster { width: 232px; } .card.wide { width: 416px; }
+.art { position: relative; border-radius: 14px; background: #1b1b20; transition: transform var(--move); }
+.poster .art { height: 348px; } .wide .art { height: 234px; }
+.art::after { content: ''; position: absolute; inset: -5px; border-radius: 19px; border: 4px solid #fff; opacity: 0; transition: opacity 160ms; }
+.art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; opacity: 0; transition: opacity 280ms; }
+.art img.ready { opacity: 1; }
+.blank { position: absolute; inset: 0; padding: 22px; display: flex; align-items: flex-end; font-size: 25px; line-height: 1.25; font-weight: 600; color: var(--text-3); overflow: hidden; }
+.card:focus { z-index: 2; }
+.card:focus .art { transform: scale(1.07); }
+.card:focus .art::after { opacity: 1; }
+.bar { position: absolute; left: 16px; right: 16px; bottom: 15px; height: 7px; border-radius: 4px; background: rgba(255,255,255,.34); overflow: hidden; }
+.bar i, .left i { display: block; height: 100%; background: #fff; border-radius: inherit; transform-origin: left; }
+.seen { position: absolute; top: 12px; right: 12px; width: 38px; height: 38px; border-radius: 50%; background: rgba(11,11,13,.72); display: grid; place-items: center; }
+.seen .icon { width: 24px; height: 24px; stroke-width: 2.6; }
+.caption { padding-top: 16px; transition: transform var(--move); }
+.caption b, .caption span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.caption b { font-size: 26px; line-height: 34px; } .caption span { font-size: 24px; line-height: 32px; color: var(--text-3); }
+.card:focus .caption { transform: translateY(9px); } .card:focus .caption span { color: var(--text-2); }
+
+/* Detail */
+.detail header { height: 940px; padding: 0 var(--edge) 56px; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 24px; transition: opacity 260ms; }
+.detail header.gone { opacity: 0; }
+.actions { display: flex; align-items: center; gap: 18px; margin-top: 14px; }
+.pill { position: relative; height: 76px; padding: 0 38px; border-radius: 38px; display: inline-flex; align-items: center; justify-content: center; gap: 14px; background: var(--fill); font-size: 29px; font-weight: 650; white-space: nowrap; transition: transform var(--move), background-color 160ms, color 160ms; }
+.pill:focus { background: #fff; color: #0b0b0d; transform: scale(1.05); }
+.pill .left { width: 84px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.3); overflow: hidden; }
+.pill:focus .left { background: rgba(0,0,0,.2); } .pill:focus .left i { background: #0b0b0d; }
+.pill.version { padding: 0 32px 0 26px; font-size: 27px; }
+.disc { position: relative; width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; background: var(--fill); transition: transform var(--move), background-color 160ms, color 160ms; }
+.disc:focus { background: #fff; color: #0b0b0d; transform: scale(1.08); }
+.disc em { position: absolute; justify-self: start; align-self: start; top: 88px; left: 50%; transform: translateX(-50%); font-size: 24px; color: var(--text-2); white-space: nowrap; opacity: 0; transition: opacity 160ms; }
+.disc:focus em { opacity: 1; }
+.seasons { padding: 0 var(--edge); margin-bottom: 28px; }
+.episodes h2 { padding: 0 var(--edge); }
+.cast { display: flex; gap: 34px; }
+.person { width: 164px; text-align: center; }
+.face { position: relative; width: 164px; height: 164px; border-radius: 50%; background: #26262c; margin-bottom: 16px; display: grid; place-items: center; font-size: 44px; font-weight: 600; color: var(--text-3); }
+.face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; opacity: 0; transition: opacity 280ms; } .face img.ready { opacity: 1; }
+.person b, .person small { display: block; font-size: 24px; line-height: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .person small { color: var(--text-3); font-weight: 500; }
+
+/* Library, search, settings */
+.heading { position: absolute; z-index: 1; left: var(--edge); right: var(--edge); top: 150px; display: flex; align-items: center; justify-content: space-between; transition: transform var(--move), opacity 260ms; }
+.heading.away { transform: translateY(-120px); opacity: 0; }
+.heading h1, .settings h1 { font-size: 54px; line-height: 64px; letter-spacing: -.025em; }
+.flow { position: absolute; inset: 0; transition: transform var(--move); will-change: transform; }
+.grid { position: absolute; left: var(--edge); }
+.heading h2 { font-size: 40px; line-height: 60px; letter-spacing: -.02em; }
+.scene, .popular { position: absolute; inset: 0; }
+.scene { transition: opacity 260ms, visibility 0s; }
+.scene.away { opacity: 0; visibility: hidden; transition: opacity 260ms, visibility 0s 260ms; }
+.popular { transition: opacity 200ms; }
+.popular.away { opacity: 0; }
+.popular .billboard { bottom: 568px; }
+.popular .logo { max-height: 130px; }
+.popular .wordmark { max-width: 1200px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-bottom: .08em; }
+.popular .overview { -webkit-line-clamp: 3; }
+.credits { max-width: 1100px; font-size: 24px; line-height: 34px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.credits em { color: var(--text-3); } .credits span + span { margin-left: 28px; }
+.popular .shelf { position: absolute; inset: 544px 0 auto; }
+.popular .shelf h2 { margin-bottom: 34px; }
+.popular .waiting { position: absolute; top: 618px; display: flex; gap: 28px; padding: 0 var(--edge); }
+.popular .waiting i { width: 232px; height: 348px; border-radius: 14px; background: #1b1b20; }
+.page { position: absolute; inset: 0; visibility: visible; }
+/* Chromium can keep an inherited "hidden" on an element that was animated before, and a page would then stay blank after
+   a title was opened and closed. So .page is told itself. */
+.screen.under .page { visibility: hidden; transition: visibility 0s 380ms; }
+/* A hidden tab keeps its layout but has no layers, so it costs the TV no graphics memory. */
+.pane { position: absolute; inset: 0; contain: strict; }
+.pane[inert] { visibility: hidden; }
+.cell { position: absolute; }
+.cell:focus-within { z-index: 2; }
+.notice { position: absolute; inset: 420px 0 auto; text-align: center; font-size: 34px; color: var(--text-2); } .notice p { margin-bottom: 30px; }
+.search .box { padding: 170px var(--edge) 60px; }
+.field { height: 84px; border-radius: 20px; background: var(--fill); transition: transform var(--move), background-color 160ms; }
+.field input { width: 100%; height: 100%; padding: 0 32px; border: 0; background: none; color: inherit; font: inherit; font-size: 32px; pointer-events: none; }
+.field input::placeholder { color: var(--text-3); }
+.field:focus { background: #fff; color: #0b0b0d; transform: scale(1.015); } .field:focus input::placeholder { color: rgba(0,0,0,.5); }
+.field:focus-within:not(:focus) { background: rgba(255,255,255,.22); }
+.settings { position: absolute; inset: 0; padding: 190px 0 0; width: 1100px; margin: 0 auto; }
+.lines { margin-top: 44px; display: flex; flex-direction: column; gap: 8px; }
+.line { min-height: 104px; padding: 18px 34px; border-radius: 22px; display: flex; align-items: center; justify-content: space-between; gap: 40px; transition: transform var(--move), background-color 160ms, color 160ms; }
+.line b, .line span { display: block; } .line b { font-size: 30px; } .line span { font-size: 24px; color: var(--text-3); } .line em { color: var(--text-2); }
+.line:focus { background: #fff; color: #0b0b0d; transform: scale(1.02); } .line:focus span, .line:focus em { color: rgba(0,0,0,.6); }
+
+.login { display: grid; place-items: center; }
+.glow { position: absolute; inset: 0; background: radial-gradient(900px 620px at 50% 108%, rgba(255,122,61,.42), rgba(160,50,20,.16) 48%, transparent 72%); }
+.form { position: relative; width: 680px; display: flex; flex-direction: column; gap: 20px; text-align: center; }
+.form h1 { font-size: 84px; line-height: 1; letter-spacing: -.04em; } .form > p { color: var(--text-2); margin-bottom: 26px; } .form .pill { margin-top: 14px; } .form .error { margin: 6px 0 0; color: #ffb4a0; }
+
+/* Menus and messages */
+.menu { position: absolute; z-index: 20; right: var(--edge); bottom: 190px; width: 620px; padding: 28px 18px 18px; border-radius: 32px; background: rgba(38,38,43,.97); box-shadow: 0 40px 90px rgba(0,0,0,.6); animation: rise 260ms var(--ease) both; }
+.menu h3 { font-size: 25px; color: var(--text-3); padding: 0 22px 16px; }
+.menu .list { max-height: 560px; overflow: hidden; }
+.choice { min-height: 74px; padding: 12px 22px; border-radius: 18px; display: flex; align-items: center; gap: 18px; font-size: 28px; }
+.choice .icon { width: 28px; height: 28px; stroke-width: 2.6; opacity: 0; } .choice.selected .icon { opacity: 1; }
+.choice b, .choice span { display: block; } .choice b { font-weight: 600; } .choice span { font-size: 24px; color: var(--text-3); }
+.choice:focus { background: #fff; color: #0b0b0d; } .choice:focus span { color: rgba(0,0,0,.6); }
+.toast { position: absolute; z-index: 50; left: 50%; bottom: 80px; transform: translate(-50%, 20px); padding: 20px 36px; border-radius: 34px; background: rgba(44,44,50,.97); font-size: 27px; opacity: 0; transition: opacity 220ms, transform var(--move); pointer-events: none; }
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+/* Shelves off screen are neither laid out nor painted. */
+.home .shelf { content-visibility: auto; contain-intrinsic-size: auto 454px; }
+
+/* All libraries */
+.libraries { position: absolute; inset: 0; }
+.libraries .tiles { display: grid; grid-template-columns: repeat(4, 416px); gap: 40px 32px; padding: 0 var(--edge); }
+.libraries h1 { padding: 158px var(--edge) 44px; font-size: 54px; line-height: 64px; letter-spacing: -.025em; }
+.libraries .card.wide .blank { align-items: center; justify-content: center; font-size: 34px; color: var(--text); }

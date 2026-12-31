@@ -1,0 +1,53 @@
+# Contributing
+
+Bug reports and pull requests are welcome, in English or Chinese. For a larger change, please open an issue first.
+
+## Setup
+
+You need Node.js 22 or later.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open <http://localhost:5173/?mock> for a demo library that needs no server. Use the arrow keys, Enter and Escape as the remote. Without `?mock`, you can sign in to a real server. Add `&video=<address>` to give the demo library something to play.
+
+| Command | What it does |
+|---|---|
+| `npm run check` | Checks the types |
+| `npm run package` | Builds the release package in `out/` |
+| `npm run deploy` | Builds with IMDb's ratings included and installs it on your own TV over SSH |
+| `npm run server -- <address> <user>` | Signs Cinder on the TV in to a server |
+
+`deploy` and `server` need a rooted TV that `ssh lgtv` reaches. Use `-- --host=<name>` for another SSH host, and `npm run deploy -- --launch` to open Cinder afterward.
+
+IMDb's data is for personal use only. Never publish a package built with `npm run deploy`.
+
+## Where things are
+
+| Folder | Contents |
+|---|---|
+| `src/api` | Emby, the trending lists, and the demo library |
+| `src/nav` | Focus and remote control keys |
+| `src/platform` | What only the TV can do |
+| `src/player` | Playback, subtitles and speeds |
+| `src/screens`, `src/ui` | Pages and shared components |
+| `src/state` | Settings, session, caches and text in both languages |
+| `webos` | App metadata, icons, and the script that updates ratings on the TV |
+| `site` | The project page. `scripts/site.mjs` adds the Homebrew Channel repository. |
+
+## Guidelines
+
+- Try the change with the arrow keys alone, and on a TV if you can. Say in the pull request which you did.
+- Smooth movement matters most. Avoid layout work while focus moves, and large see-through layers.
+- Add text to both languages in `src/state/i18n.ts`.
+- Use American English in code, comments and documentation.
+
+## Releasing
+
+1. Set the version with `npm version <version> --no-git-tag-version`.
+2. Add a section for it to `CHANGELOG.md`. It becomes the release notes.
+3. Commit, then push a matching tag, such as `v0.3.0`.
+
+The Release workflow builds the package, publishes the release, and updates the Homebrew Channel repository.

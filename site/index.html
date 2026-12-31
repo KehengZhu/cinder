@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cinder: an Emby client for LG TVs</title>
+<meta name="description" content="A fast, cinematic Emby client for LG webOS TVs.">
+<meta property="og:title" content="Cinder">
+<meta property="og:description" content="A fast, cinematic Emby client for LG webOS TVs.">
+<meta property="og:image" content="https://kehengzhu.github.io/cinder/trending.jpg">
+<link rel="icon" href="icon.png">
+<style>
+:root { color-scheme: dark; }
+* { box-sizing: border-box; margin: 0; }
+body { background: #0b0b0d; color: #fff; font: 500 17px/1.6 Inter, system-ui, 'PingFang SC', 'Noto Sans SC', sans-serif; }
+main { max-width: 1080px; margin: 0 auto; padding: 72px 24px 88px; }
+header { display: flex; align-items: center; gap: 20px; }
+header img { width: 84px; height: 84px; border-radius: 20px; }
+h1 { font-size: 52px; line-height: 1.05; letter-spacing: -.03em; }
+h2 { font-size: 24px; margin-bottom: 14px; }
+p, li { color: rgba(255,255,255,.74); }
+a { color: #ff9a62; } a:hover { color: #ffb68c; }
+.shot { display: block; width: 100%; height: auto; border-radius: 16px; margin: 40px 0 12px; }
+.note { font-size: 14px; }
+.ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 24px; margin: 48px 0 40px; }
+section { background: #17171b; border-radius: 18px; padding: 28px; }
+ol { padding-left: 22px; } li + li { margin-top: 8px; }
+code { display: block; margin: 8px 0; padding: 12px 14px; border-radius: 10px; background: #0b0b0d; color: #fff; font: 15px/1.5 ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; user-select: all; }
+.button { display: inline-block; margin-top: 4px; padding: 11px 22px; border-radius: 24px; background: #fff; color: #0b0b0d; font-weight: 650; text-decoration: none; } .button:hover { background: #ddd; color: #0b0b0d; }
+</style>
+</head>
+<body>
+<main>
+<header><img src="icon.png" alt=""><div><h1>Cinder</h1><p>A fast, cinematic Emby client for LG webOS TVs.</p></div></header>
+<img class="shot" src="trending.jpg" width="1600" height="900" alt="The Movies page: the focused trending title fills the screen above a row of posters">
+<p class="note">Demo library. The titles and artwork are made up.</p>
+<div class="ways">
+<section>
+<h2>Install with Homebrew Channel</h2>
+<ol>
+<li>On the TV, open Homebrew Channel, then Settings, then Add repository.</li>
+<li>Enter this address:<code>https://kehengzhu.github.io/cinder/repo.json</code></li>
+<li>Open Cinder in the app list and select Install.</li>
+</ol>
+</section>
+<section>
+<h2>Install with Developer Mode</h2>
+<ol>
+<li>Turn on Developer Mode on the TV and add the TV to <a href="https://github.com/webosbrew/dev-manager-desktop/releases/latest">webOS Dev Manager</a>.</li>
+<li>Download the package:<br><a class="button" href="%IPK%">Download %VERSION%</a></li>
+<li>In Dev Manager, open Apps, select Install, and pick the file.</li>
+</ol>
+</section>
+</div>
+<p>Needs webOS 25 and an Emby server. <a href="https://github.com/KehengZhu/cinder#readme">Full guide and source</a> · <a href="https://github.com/KehengZhu/cinder/blob/main/README.zh-CN.md" lang="zh-CN">中文说明</a></p>
+</main>
+</body>
+</html>
