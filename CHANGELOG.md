@@ -2,6 +2,16 @@
 
 Versions follow [Semantic Versioning](https://semver.org/).
 
+## 0.6.0 - 2026-12-31
+
+### Added
+
+- Down on the seek bar puts the player's controls away, as Back does. From the buttons, Down goes to the seek bar first.
+
+### Fixed
+
+- The time a film ends moves on while it is paused.
+
 ## 0.5.2 - 2026-12-31
 
 ### Fixed

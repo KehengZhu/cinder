@@ -27,6 +27,7 @@ const NEXT_CARD_S = 30
 const STOPGAP_MS = 1500
 const WARM_NEXT_AT = 0.4
 const TRACK_WIDTH = 1760
+const CLOCK_MS = 5000
 
 // Speed carries over from one episode to the next, but not to the next thing chosen by hand.
 let carriedRate = 1
@@ -55,6 +56,8 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
   const [lower, setLower] = createSignal<MediaStream>()
   const [lines, setLines] = createSignal<Line[]>([])
   const [waiting, setWaiting] = createSignal(false)
+  /** Moves on while the film is paused, and the end time with it. */
+  const [clock, setClock] = createSignal(0)
 
   const wantedRate = carriedRate
   carriedRate = 1
@@ -299,7 +302,10 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
       return true
     }
     if (c === 38 || c === 40) {
-      if (!full) { show(); return true }
+      // Down on the bar puts the controls away. Holding it stops at the bar, or they would come and go.
+      const holding = c === 40 && e.repeat
+      if (!full) { if (!holding) show(); return true }
+      if (c === 40 && onScrub && !loose) { if (holding) poke(); else hide(); return true }
       poke()
       if (loose) { focus(scrub); return true }
       return
@@ -364,6 +370,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
     })
 
     const tick = setInterval(() => {
+      setClock(Math.floor(Date.now() / CLOCK_MS))
       const now = video.currentTime
       if (!shown() || problem() || !engine.loaded) return
       if (now > 0) lastTime = commitTimer ? now : target() ?? now
@@ -398,7 +405,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
   const second = () => (item().Type === 'Episode' ? [art.episodeTag(item()), item().Name].filter(Boolean).join(' · ') : String(item().ProductionYear ?? ''))
   const hour = new Intl.DateTimeFormat(lang() === 'zh' ? 'zh-CN' : 'en-US', { hour: 'numeric', minute: '2-digit' })
   // Worked out only while it can be seen, and written only when the minute changes.
-  const endsAt = createMemo<string>((old) => (osd() !== 'hidden' || !old ? t('endsAt', hour.format(Date.now() + (Math.max(0, length() - at()) / real(rate())) * 1000)) : old), '')
+  const endsAt = createMemo<string>((old) => ((osd() !== 'hidden' && clock()) || !old ? t('endsAt', hour.format(Date.now() + (Math.max(0, length() - at()) / real(rate())) * 1000)) : old), '')
   const choices = (): Choice[] => {
     if (panel() === 'speed') return RATES.map((r) => ({ label: r === 1 ? t('normal') : `${r}×`, selected: r === rate(), pick: () => void changeRate(r) }))
     if (panel() === 'audio') return audios().map((x) => ({ label: x.label, detail: x.detail, selected: x.stream === audio(), pick: () => void changeAudio(x.stream, true) }))
