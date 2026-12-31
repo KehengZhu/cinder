@@ -4,7 +4,6 @@ import { focusWhen } from '../App'
 import { focus } from '../nav/focus'
 import { session, setSession, settings, toast, updateSettings } from '../state/app'
 import { lang, setLang, t } from '../state/i18n'
-import { keyChanged } from '../state/recommend'
 import logo from '../ui/tmdb.svg'
 import { Field } from '../ui/Field'
 import { Press } from '../ui/kit'
@@ -22,7 +21,7 @@ export default function Settings() {
   const saveKey = async () => {
     const key = typed().trim()
     try { if (key && !await accepts(key)) return toast(t('tmdbBad')) } catch { return toast(t('tmdbDown')) }
-    updateSettings({ tmdbKey: key }); swap(false); void keyChanged()
+    updateSettings({ tmdbKey: key }); swap(false)
   }
   const flag = (v: boolean) => t(v ? 'on' : 'off')
   return (

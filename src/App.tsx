@@ -2,9 +2,10 @@ import { batch, createEffect, createMemo, createResource, createSignal, For, Mat
 import type { Item } from './api/types'
 import { focusFirst, isBack, onKeys } from './nav/focus'
 import { BY_ADDED, FAVORITES, firstPage, lastPage } from './state/library'
-import { refreshBecause, refreshRows } from './state/recommend'
+import { homeRows, refreshHome } from './state/home'
+import { keyChanged, refreshBecause, refreshRows } from './state/recommend'
 import { exitApp } from './platform/webos'
-import { libraryVersion, pop, server, session, stack, toastText } from './state/app'
+import { favoritesVersion, libraryVersion, pop, server, session, settings, stack, toastText } from './state/app'
 import { t } from './state/i18n'
 import { Icon, Press, Shown, TAB_REST_MS } from './ui/kit'
 import Detail from './screens/Detail'
@@ -84,12 +85,16 @@ function Shell() {
   const quiet = async () => { do await new Promise((r) => setTimeout(r, QUIET_MS / 4)); while (!gone && (stack().length || performance.now() - pressed < QUIET_MS || Array.from(page.querySelectorAll('img')).some((i) => !i.complete))) }
   const prepare = setTimeout(async () => {
     for (const { view } of tabs()) if (!lastPage(view, BY_ADDED)) await firstPage(view, BY_ADDED).catch(() => {})
-    await refreshRows()
+    await refresh()
     for (const id of [...tabs().map((x) => x.id), ...(many() ? ['libraries'] : [])]) { await quiet(); if (gone) return; build(id) }
   }, PREPARE_MS)
+  const refresh = () => refreshRows().then(refreshHome)
+  if (!homeRows().length) void refreshHome()
   // The TV may keep the app open for days.
-  const daily = setInterval(() => void refreshRows(), 3_600_000)
-  createEffect(on(libraryVersion, () => void refreshBecause(), { defer: true }))
+  const daily = setInterval(() => void refresh(), 3_600_000)
+  createEffect(on(libraryVersion, () => void refreshBecause().then(refreshHome), { defer: true }))
+  createEffect(on(favoritesVersion, () => void refreshHome(), { defer: true }))
+  createEffect(on(() => settings().tmdbKey, () => void keyChanged().then(refreshHome), { defer: true }))
   onCleanup(() => { gone = true; clearTimeout(prepare); clearInterval(daily) })
   const toNav = () => { root.querySelector<HTMLElement>('nav .selected')?.focus({ preventScroll: true }) }
   onCleanup(onKeys((e) => {
@@ -97,7 +102,7 @@ function Shell() {
     if (e.repeat) return true
     if (stack().length) pop()
     else if (!document.activeElement?.closest('nav')) toNav()
-    else if (tab() !== 'home') open('home')
+    else if (tab() !== 'home') { open('home'); toNav() }
     else exitApp()
     return true
   }))
@@ -118,7 +123,7 @@ function Shell() {
           </div>
         </nav>
         <div class="page" ref={page}>
-        <Pane id="home"><Home views={views()} onScroll={(y) => setScrolled(y > 0)} /></Pane>
+        <Pane id="home"><Home /></Pane>
         <For each={tabs()}>{(x) => <Show when={built().has(x.id)}><Pane id={x.id}><Library view={x.view} onScroll={(y) => setScrolled(y > 0)} /></Pane></Show>}</For>
         <Show when={many() && built().has('libraries')}><Pane id="libraries"><Libraries views={views() ?? []} onScroll={(y) => setScrolled(y > 0)} /></Pane></Show>
         <Switch>

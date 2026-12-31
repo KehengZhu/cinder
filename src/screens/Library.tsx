@@ -6,11 +6,11 @@ import { forget, recover } from '../nav/focus'
 import { favoritesVersion, push } from '../state/app'
 import { ask, BY_ADDED, FAVORITES, type FirstPage, firstPage, isFresh, lastPage, PAGE, type Sort } from '../state/library'
 import { t, type Key } from '../state/i18n'
-import { type Genre, isFull, looking, refreshRows, type Row, rowsFor, rowsVersion } from '../state/recommend'
-import * as art from '../ui/art'
-import { ART_REST_MS, Backdrop, Card, Credits, Facts, onLeft, Press, settled, Shelf, Shown, Tabs, TEXT_REST_MS, Title } from '../ui/kit'
+import { type Genre, isFull, looking, refreshRows, type Row as RecRow, rowsFor, rowsVersion } from '../state/recommend'
+import { Card, onLeft, Press, Shown, Tabs } from '../ui/kit'
+import { createRows, type Row } from '../ui/Rows'
 
-const COLS = 7, ROW = 392, TOP = 268, REC = 478, REC_AREA = 862, AHEAD = 2
+const COLS = 7, ROW = 392, TOP = 268, REC_AREA = 862
 const GENRE_NAMES: Record<Genre, Key> = { 'Sci-Fi': 'sciFi', Action: 'action', Crime: 'crime', Comedy: 'comedy', Animation: 'animation', Horror: 'horror', Romance: 'romance', chinese: 'chinese', Documentary: 'documentary' }
 const SORTS: (Sort & { key: Key })[] = [
   { key: 'sortAdded', ...BY_ADDED }, { key: 'sortName', sortBy: 'SortName', sortOrder: 'Ascending' },
@@ -29,22 +29,18 @@ export default function Library(p: { view: Item; onScroll?: (y: number) => void 
 
   // Movies and shows open with rows of recommendations. Their place is held while the first are looked up.
   const kind = p.view.CollectionType === 'movies' ? 'Movie' : p.view.CollectionType === 'tvshows' ? 'Series' : undefined
-  const [recs, setRecs] = createSignal<Row[]>(kind ? rowsFor(kind) : [])
+  const rowTitle = (r: RecRow) => (r.because ? t(r.because.liked ? 'becauseLiked' : 'becauseWatched', r.because.name) : t(r.key === 'trending' ? 'trending' : r.key === 'genres' ? 'byGenre' : r.key === 'new' ? (kind === 'Series' ? 'newShows' : 'newReleases') : 'topRated'))
+  const [found, setFound] = createSignal<RecRow[]>(kind ? rowsFor(kind) : [])
+  const recs = createMemo(() => found().map((r): Row => ({ key: r.key, title: rowTitle(r), items: r.items, tabs: r.genres?.map((g) => ({ key: g.key, name: t(GENRE_NAMES[g.key]), items: g.items })) })))
   let whole = isFull()
-  const renew = () => { if (kind) { whole = isFull(); setRecs(rowsFor(kind)) } }
+  const renew = () => { if (kind) { whole = isFull(); setFound(rowsFor(kind)) } }
   if (kind && !recs().length) void refreshRows()
   const area = () => (kind && (recs().length || looking()) ? REC_AREA : 0)
   const [below, setBelow] = createSignal(false)
-  // They fill the first screen: the focused title's picture and facts, over its row of posters.
-  const [picked, setPicked] = createSignal<Item>()
-  const current = createMemo(() => picked() ?? recs()[0]?.items[0])
-  // The row in use, by name: a row that comes in above it must not move the focus. Rows are built just ahead of it.
-  const [here, setHere] = createSignal<Row['key']>(), [reach, setReach] = createSignal(AHEAD)
-  const place = () => Math.max(0, recs().findIndex((r) => r.key === here()))
-  const built = createMemo(() => recs().slice(0, Math.max(reach(), place() + AHEAD)).map((r) => r.key))
+  // They fill the first screen.
+  const { Scene, Front, place, reset } = createRows(recs, () => true)
   // New rows wait until the page is out of sight, unless the first ones are still coming in.
   createEffect(on(rowsVersion, () => { if (!shown() || !whole) renew() }, { defer: true }))
-  const text = settled(current, TEXT_REST_MS), picture = settled(current, ART_REST_MS)
 
   const query = (start: number, limit: number) => ask(p.view, sort(), start, limit)
   const more = async () => {
@@ -81,7 +77,7 @@ export default function Library(p: { view: Item; onScroll?: (y: number) => void 
     if (!isFresh(p.view, sort())) void load(sort())
   }, { defer: true }))
   onLeft(() => {
-    forget(el); setBelow(false); setPicked(undefined); setHere(undefined); setReach(AHEAD); renew()
+    forget(el); setBelow(false); reset(); renew()
     if (sort() !== SORTS[0]) setSort(SORTS[0]); else if (lastPage(p.view, sort())) void load(sort())
   })
   // A favorite removed on its page leaves this list too. Cards that stay keep their place and focus.
@@ -104,45 +100,13 @@ export default function Library(p: { view: Item; onScroll?: (y: number) => void 
   const cells = createMemo(() => items().slice(first() * COLS, (row() + 4) * COLS))
   const at = (i: number) => { setBelow(true); const r = Math.floor(i / COLS); setRow(r); p.onScroll?.(r); if ((r + 6) * COLS > items().length) more() }
 
-  const Rec = (q: { name: Row['key'] }) => {
-    // A row can be gone from the list a moment before its cards are taken away.
-    const row = createMemo<Row | undefined>((old) => recs().find((r) => r.key === q.name) ?? old)
-    const n = () => recs().findIndex((r) => r.key === q.name)
-    const [genre, setGenre] = createSignal<Genre>()
-    onLeft(() => setGenre(undefined))
-    const tabs = () => row()?.genres?.map((g) => g.key) ?? []
-    const open = createMemo(() => { const g = genre(); return g && tabs().includes(g) ? g : tabs()[0] })
-    const items = (g?: Genre) => (g ? row()?.genres?.find((x) => x.key === g)?.items : row()?.items) ?? []
-    const title = () => { const b = row()?.because; return b ? t(b.liked ? 'becauseLiked' : 'becauseWatched', b.name) : t(q.name === 'trending' ? 'trending' : q.name === 'genres' ? 'byGenre' : q.name === 'new' ? (kind === 'Series' ? 'newShows' : 'newReleases') : 'topRated') }
-    const Cards = (c: { genre?: Genre }) => <Shelf title="" items={items(c.genre)} kind="poster" onPress={(item) => push({ name: 'detail', item })} onFocus={setPicked} />
-    return (
-      <section class="rec" style={{ transform: `translateY(${Math.max(0, n()) * REC}px)` }} onFocusIn={() => { setHere(q.name); setReach((r) => Math.max(r, n() + 1 + AHEAD)) }}>
-        <div class="head">
-          <h2>{title()}</h2>
-          <Show when={row()?.genres}><Tabs class="sorts" items={tabs()} label={(g) => t(GENRE_NAMES[g])} selected={(g) => open() === g} open={(g) => { setGenre(g); setPicked(items(g)[0]) }} onFocusIn={() => setPicked(items(open())[0])} /></Show>
-        </div>
-        <Show when={row()?.genres} fallback={<Cards />}><Show when={open()} keyed>{(g) => <Cards genre={g} />}</Show></Show>
-      </section>
-    )
-  }
-
   return (
     <div class="library" ref={el}>
-      <Show when={area()}><div class="scene" classList={{ away: below() }}><Backdrop item={picture()} /></div></Show>
+      <Show when={area()}><div class="scene" classList={{ away: below() }}><Scene /></div></Show>
       <div class="flow" style={{ transform: `translateY(${-(below() ? area() : 0) - (row() ? row() * ROW + 130 : 0)}px)` }}>
       <Show when={area()}>
         <div class="popular" classList={{ away: below() }} onFocusIn={() => { setBelow(false); setRow(0); p.onScroll?.(0) }}>
-          <Show when={text()} keyed>{(it) => (
-            <div class="billboard">
-              <Title item={it} />
-              <Facts item={it} />
-              <Show when={art.overview(it)}><p class="overview">{art.overview(it)}</p></Show>
-              <Credits item={it} />
-            </div>
-          )}</Show>
-          <Show when={recs().length} fallback={<div class="waiting"><For each={Array(COLS).fill(0)}>{() => <i />}</For></div>}>
-            <div class="recs"><div class="rail" style={{ transform: `translateY(${-place() * REC}px)` }}><For each={built()}>{(name) => <Rec name={name} />}</For></div></div>
-          </Show>
+          <Front />
         </div>
       </Show>
       <div class="heading" classList={{ away: row() > 0, later: !below() && place() < recs().length - 1 }} style={{ top: `${150 + area()}px` }}>

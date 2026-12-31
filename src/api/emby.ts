@@ -8,6 +8,7 @@ const VERSION = __VERSION__
 const BATCH = 40
 /** The part of a title that has to be played for it to count as watched. */
 const BEGUN = 0.1
+const LIGHT_FIELDS = 'ProviderIds,ProductionYear,PremiereDate,CommunityRating'
 const CARD_FIELDS = 'BasicSyncInfo,ProductionYear,Overview,Genres,CommunityRating,OfficialRating,RunTimeTicks,PremiereDate,ProviderIds'
 
 export const deviceId = (() => {
@@ -85,8 +86,15 @@ export function createEmby(s: Session, onExpired: () => void): MediaServer {
   return {
     views: () => items(call(`${U}/Views`)),
     resume: () => titles(call(`${U}/Items/Resume${q({ Limit: 20, MediaTypes: 'Video', Recursive: true, Fields: CARD_FIELDS })}`)),
-    nextUp: (seriesId) => titles(call(`/Shows/NextUp${q({ UserId: s.userId, SeriesId: seriesId, Limit: seriesId ? 1 : 20, Fields: CARD_FIELDS })}`)),
-    latest: (parentId) => call<Item[]>(`${U}/Items/Latest${q({ ParentId: parentId, Limit: 20, Fields: CARD_FIELDS, GroupItems: true })}`).then(merge),
+    nextUp: async (seriesId) => {
+      const next = titles(call(`/Shows/NextUp${q({ UserId: s.userId, SeriesId: seriesId, Limit: seriesId ? 1 : 20, Fields: CARD_FIELDS })}`))
+      if (seriesId) return next
+      const last = items(call(`${U}/Items${q({ IncludeItemTypes: 'Episode', Recursive: true, IsPlayed: true, SortBy: 'DatePlayed', SortOrder: 'Descending', Limit: 60 })}`)).catch(() => [])
+      const at = new Map<string, string>()
+      for (const e of await last) if (e.SeriesId && e.UserData?.LastPlayedDate && !at.has(e.SeriesId)) at.set(e.SeriesId, e.UserData.LastPlayedDate)
+      return (await next).map((i) => ({ ...i, UserData: { ...i.UserData, LastPlayedDate: at.get(i.SeriesId ?? '') } }))
+    },
+    added: (type) => items(call(`${U}/Items${q({ IncludeItemTypes: type, Recursive: true, SortBy: 'DateCreated,SortName', SortOrder: 'Descending', Limit: 300, Fields: `${LIGHT_FIELDS},DateCreated` })}`)),
     library: (l: LibraryQuery) => call(`${U}/Items${q({ ParentId: l.parentId, Filters: l.favorites ? 'IsFavorite' : undefined, IncludeItemTypes: l.types, Recursive: true, StartIndex: l.start, Limit: l.limit, SortBy: l.sortBy, SortOrder: l.sortOrder, Fields: CARD_FIELDS })}`),
     search: (term) => titles(call(`${U}/Items${q({ SearchTerm: term, IncludeItemTypes: 'Movie,Series,Episode', Recursive: true, Limit: 40, Fields: CARD_FIELDS })}`)),
     item: (id) => call(`${U}/Items/${id}`),
@@ -103,7 +111,7 @@ export function createEmby(s: Session, onExpired: () => void): MediaServer {
     },
     find: (type, wanted) => inBatches(wanted, (some) => {
       const ids = some.flatMap((w) => [w.imdb && `imdb.${w.imdb}`, w.tmdb && `tmdb.${w.tmdb}`].filter(Boolean))
-      return items(call(`${U}/Items${q({ AnyProviderIdEquals: ids.join(','), IncludeItemTypes: type, Recursive: true, Limit: 400, Fields: 'ProviderIds,ProductionYear,PremiereDate,CommunityRating' })}`))
+      return items(call(`${U}/Items${q({ AnyProviderIdEquals: ids.join(','), IncludeItemTypes: type, Recursive: true, Limit: 400, Fields: LIGHT_FIELDS })}`))
     }),
     details: (type, ids) => inBatches(ids, (some) => items(call(`${U}/Items${q({ Ids: some.join(','), Fields: `${CARD_FIELDS},People,${type === 'Movie' ? 'MediaSources' : 'RecursiveItemCount'}` })}`))),
     versions: async (item) => {

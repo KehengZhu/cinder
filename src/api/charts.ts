@@ -3,13 +3,14 @@
 //   Cinemeta, Stremio's public catalog: what is popular worldwide, by genre and by year
 //   TMDB, only with a key of the user's own: what is popular in Chinese (see tmdb.ts)
 // Nothing about the user or the library is sent to any of them.
-import { inChinese, newInChinese } from './tmdb'
+import { inChinese, newInChinese, trendingToday } from './tmdb'
 
-export interface ProviderIds { imdb?: string; tmdb?: string }
+/** Rank is a place on a list that films and shows share. */
+export interface ProviderIds { imdb?: string; tmdb?: string; rank?: number }
 export type ChartKind = 'Movie' | 'Series'
 export const GENRES = ['Sci-Fi', 'Action', 'Crime', 'Comedy', 'Animation', 'Horror', 'Romance', 'Documentary'] as const
-/** Every list there is: a genre's under its name, and these three. */
-export type ListName = 'trending' | 'chinese' | 'new' | (typeof GENRES)[number]
+/** Every list there is: a genre's under its name, and these four. */
+export type ListName = 'trending' | 'today' | 'chinese' | 'new' | (typeof GENRES)[number]
 export type Lists = Partial<Record<ListName, ProviderIds[]>>
 export type Charts = Record<ChartKind, Lists>
 export interface ChartSource { popular(tmdbKey?: string): Promise<Charts>; others(tmdbKey?: string): Promise<Charts> }
@@ -40,10 +41,12 @@ export function interleave(...lists: ProviderIds[][]): ProviderIds[] {
 export const liveCharts: ChartSource = {
   /** What is popular today, with new titles in Chinese in between for those who have a TMDB key. */
   async popular(tmdbKey) {
+    const ranked = tmdbKey ? trendingToday(tmdbKey).catch(() => undefined) : undefined
     const of = async (kind: ChartKind): Promise<Lists> => {
       const lists = await Promise.all([cinemeta(kind, 'top'), tmdbKey ? newInChinese(kind, tmdbKey) : []].map((l) => Promise.resolve(l).catch((): ProviderIds[] => [])))
       const trending = interleave(...lists)
-      return trending.length ? { trending } : {}
+      const today = (await ranked)?.[kind]
+      return { ...(trending.length && { trending }), ...(today && { today }) }
     }
     const [Movie, Series] = await Promise.all([of('Movie'), of('Series')])
     return { Movie, Series }

@@ -8,8 +8,8 @@ import { endSteadyMotion } from './platform/motion'
 import { lang, setLang } from './state/i18n'
 import { onLaunch } from './platform/webos'
 import { looksLikeKey } from './api/tmdb'
-import { connect, session, setSession, updateSettings, useServer } from './state/app'
-import { keyChanged, useCharts } from './state/recommend'
+import { connect, setSession, updateSettings, useServer } from './state/app'
+import { useCharts } from './state/recommend'
 import { keepRatingsFresh, loadRatings } from './state/ratings'
 
 async function start() {
@@ -26,7 +26,7 @@ async function start() {
   loadRatings()
   keepRatingsFresh()
   onLaunch(({ signIn, tmdbKey }) => {
-    if (typeof tmdbKey === 'string' && looksLikeKey(tmdbKey)) { updateSettings({ tmdbKey }); if (session()) void keyChanged() }
+    if (typeof tmdbKey === 'string' && looksLikeKey(tmdbKey)) updateSettings({ tmdbKey })
     const s = signIn as { server?: unknown; user?: unknown; password?: unknown } | undefined
     if (typeof s?.server === 'string' && typeof s.user === 'string') void connect(s.server, s.user, typeof s.password === 'string' ? s.password : '')
   })

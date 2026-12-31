@@ -13,7 +13,8 @@
 ## Highlights
 
 - **Made for the remote.** Every screen works with the arrow keys, OK and Back, and pages stay built, so switching between them is instant.
-- **Something to watch.** Movies and TV Shows open with rows of recommendations: Trending Now, Because You Watched, popular titles by genre, new releases and the best rated. Every title is in your library. Move onto one to see its artwork, story, rating, quality and cast.
+- **Something for tonight.** Home continues what you were watching and picks what to watch next: For You Tonight with the reason for each title, Top 10 Today, what is new and good in your library, and titles by mood.
+- **More to browse.** Movies and TV Shows open with rows of recommendations: Trending Now, Because You Watched, popular titles by genre, new releases and the best rated. Every title is in your library. Move onto one to see its artwork, story, rating, quality and cast.
 - **Original quality.** Cinder plays the original file through the TV's own video pipeline and never asks the server to transcode.
 - **One entry per title.** Copies of a movie or show in several qualities appear once, with a version menu.
 - **Chinese and English subtitles together.** When a file has both, Cinder can show one above the other.
@@ -73,7 +74,7 @@ Open Cinder and enter your server's address, your username and your password. An
 
 ### TMDB key (optional)
 
-With a free API key from [TMDB](https://www.themoviedb.org/settings/api), Cinder also shows what is popular in Chinese, and Because You Watched uses TMDB's recommendations instead of your server's similar titles. Enter the key in **Settings** → **TMDB API Key**. Without one, whatever needs TMDB stays hidden.
+With a free API key from [TMDB](https://www.themoviedb.org/settings/api), Cinder also shows what is popular in Chinese, Top 10 Today follows TMDB's daily ranking, and the picks made from what you watched use TMDB's recommendations instead of your server's similar titles. Enter the key in **Settings** → **TMDB API Key**. Without one, whatever needs TMDB stays hidden.
 
 ### Update
 

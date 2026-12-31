@@ -1,7 +1,8 @@
 import { createSignal } from 'solid-js'
 
 const en = {
-  movies: 'Movies', shows: 'TV Shows', home: 'Home', search: 'Search', settings: 'Settings', continueWatching: 'Continue Watching', nextUp: 'Up Next', latestIn: 'New in {0}',
+  movies: 'Movies', shows: 'TV Shows', home: 'Home', search: 'Search', settings: 'Settings', continueWatching: 'Continue Watching', forYou: 'For You Tonight', topToday: 'Top {0} Today', justAdded: 'Just Added', byMood: 'By Mood', saved: 'Saved for Later',
+  moodLight: 'Easy Laughs', moodTwisty: 'Mind-Bending', moodTense: 'Edge of Your Seat', moodWarm: 'Heartwarming', moodShort: 'Under 100 Minutes', moodFamily: 'For the Whole Family',
   play: 'Play', resume: 'Resume', playFromStart: 'Play from Beginning', moreInfo: 'More Info', episodes: 'Episodes', season: 'Season {0}', episodeShort: 'S{0} E{1}',
   watched: 'Watched', markWatched: 'Mark as Watched', addFavorite: 'Add to Favorites', favorite: 'In Favorites', cast: 'Cast & Crew', similar: 'More Like This', version: 'Version',
   minutesLeft: '{0} min left', hoursMinutes: '{0} hr {1} min', minutes: '{0} min',
@@ -11,6 +12,7 @@ const en = {
   sortName: 'Title', sortAdded: 'Recently Added', sortYear: 'Release Date', sortRating: 'Rating', trending: 'Trending Now', director: 'Director', starring: 'Starring', dolbyVision: 'Dolby Vision', comma: ', ', allIn: 'All {0}',
   becauseWatched: 'Because You Watched {0}', becauseLiked: 'Because You Like {0}', byGenre: 'By Genre', newReleases: 'New Releases', newShows: 'New Shows', topRated: 'Top Rated',
   sciFi: 'Sci-Fi', action: 'Action', crime: 'Crime', comedy: 'Comedy', animation: 'Animation', horror: 'Horror', romance: 'Romance', chinese: 'Chinese', documentary: 'Documentary',
+  adventure: 'Adventure', thriller: 'Thriller', mystery: 'Mystery', fantasy: 'Fantasy', family: 'Family', kids: 'Kids', history: 'History', war: 'War', drama: 'Drama', music: 'Music', western: 'Western', reality: 'Reality', sport: 'Sport',
   tmdbKey: 'TMDB API Key', tmdbKeyHint: 'Optional. Adds Chinese titles and improves Because You Watched', tmdbBad: 'TMDB didn’t accept that key', tmdbDown: 'Can’t reach TMDB. Try again later.', tmdbNotice: 'This product uses the TMDB API but is not endorsed or certified by TMDB.',
   audio: 'Audio', subtitles: 'Subtitles', speed: 'Speed', off: 'Off', nextEpisode: 'Next Episode', skipIntro: 'Skip Intro', normal: 'Normal',
   cantPlay: 'This TV can’t play this file, and the server doesn’t convert video.', speedFailed: 'Speed can’t be changed for this video', audioFailed: 'Couldn’t switch the audio track',
@@ -21,7 +23,8 @@ const en = {
 export type Key = keyof typeof en
 
 const zh: Record<Key, string> = {
-  movies: '电影', shows: '剧集', home: '首页', search: '搜索', settings: '设置', continueWatching: '继续观看', nextUp: '接下来播放', latestIn: '{0} · 最近添加',
+  movies: '电影', shows: '剧集', home: '首页', search: '搜索', settings: '设置', continueWatching: '继续观看', forYou: '今晚为你推荐', topToday: '今日热门 Top {0}', justAdded: '片库上新', byMood: '按心情选', saved: '收藏待看',
+  moodLight: '轻松一刻', moodTwisty: '烧脑悬疑', moodTense: '紧张刺激', moodWarm: '温暖治愈', moodShort: '100 分钟以内', moodFamily: '全家一起看',
   play: '播放', resume: '继续播放', playFromStart: '从头播放', moreInfo: '更多信息', episodes: '剧集', season: '第 {0} 季', episodeShort: '第 {0} 季 第 {1} 集',
   watched: '已看完', markWatched: '标记为已看', addFavorite: '收藏', favorite: '已收藏', cast: '演职人员', similar: '相似内容', version: '版本',
   minutesLeft: '剩余 {0} 分钟', hoursMinutes: '{0} 小时 {1} 分钟', minutes: '{0} 分钟',
@@ -31,6 +34,7 @@ const zh: Record<Key, string> = {
   sortName: '标题', sortAdded: '最近添加', sortYear: '上映日期', sortRating: '评分', trending: '当下热门', director: '导演', starring: '主演', dolbyVision: '杜比视界', comma: '、', allIn: '全部{0}',
   becauseWatched: '因为你看过《{0}》', becauseLiked: '因为你收藏了《{0}》', byGenre: '分类热门', newReleases: '近期新片', newShows: '近期新剧', topRated: '高分佳作',
   sciFi: '科幻', action: '动作', crime: '犯罪', comedy: '喜剧', animation: '动画', horror: '恐怖', romance: '爱情', chinese: '华语', documentary: '纪录片',
+  adventure: '冒险', thriller: '惊悚', mystery: '悬疑', fantasy: '奇幻', family: '家庭', kids: '儿童', history: '历史', war: '战争', drama: '剧情', music: '音乐', western: '西部', reality: '真人秀', sport: '体育',
   tmdbKey: 'TMDB API 密钥', tmdbKeyHint: '选填，增加华语推荐，并让“因为你看过”更准', tmdbBad: 'TMDB 不接受这个密钥', tmdbDown: '连不上 TMDB，请稍后再试。', tmdbNotice: '本产品使用 TMDB API，但未获得 TMDB 的认可或认证。',
   audio: '音轨', subtitles: '字幕', speed: '倍速', off: '关闭', nextEpisode: '下一集', skipIntro: '跳过片头', normal: '正常',
   cantPlay: '电视无法播放此文件，服务器也不进行转码。', speedFailed: '此视频无法调整倍速', audioFailed: '无法切换音轨',

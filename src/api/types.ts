@@ -3,7 +3,7 @@ import type { Version } from './versions'
 
 export interface Session { server: string; token: string; userId: string; userName: string; serverName: string }
 
-export interface UserData { PlaybackPositionTicks?: number; PlayedPercentage?: number; Played?: boolean; IsFavorite?: boolean; UnplayedItemCount?: number }
+export interface UserData { PlaybackPositionTicks?: number; PlayedPercentage?: number; Played?: boolean; LastPlayedDate?: string; IsFavorite?: boolean; UnplayedItemCount?: number }
 
 export interface MediaStream {
   Index: number; Type: 'Video' | 'Audio' | 'Subtitle' | string; Codec?: string; Language?: string; Title?: string
@@ -27,7 +27,9 @@ export interface Item {
   ImageTags?: Record<string, string>; BackdropImageTags?: string[]
   ParentBackdropItemId?: string; ParentBackdropImageTags?: string[]; ParentLogoItemId?: string; ParentLogoImageTag?: string
   SeriesPrimaryImageTag?: string; UserData?: UserData; People?: Person[]; Chapters?: Chapter[]; MediaSources?: MediaSource[]
-  PremiereDate?: string; ChildCount?: number; RecursiveItemCount?: number; ProviderIds?: Record<string, string>
+  PremiereDate?: string; DateCreated?: string; ChildCount?: number; RecursiveItemCount?: number; ProviderIds?: Record<string, string>
+  /** The title this one was picked for. Not from the server: see state/home.ts. */
+  Why?: { name: string; liked: boolean }
   /** The best version on the server. Not from the server: see state/recommend.ts. */
   Quality?: { resolution: string; range: 'SDR' | 'HDR' | 'Dolby Vision' }
 }
@@ -41,8 +43,10 @@ export interface PlaybackReport { itemId: string; sourceId: string; playSessionI
 export interface MediaServer {
   views(): Promise<Item[]>
   resume(): Promise<Item[]>
+  /** The next episode of a show, or of all shows being watched. Those say when their show was last watched. */
   nextUp(seriesId?: string): Promise<Item[]>
-  latest(parentId: string): Promise<Item[]>
+  /** What was added last to any library, latest first, every copy and with little more than its ids. */
+  added(type: 'Movie' | 'Series'): Promise<Item[]>
   library(q: LibraryQuery): Promise<ItemPage>
   search(term: string): Promise<Item[]>
   item(id: string): Promise<Item>

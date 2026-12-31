@@ -40,5 +40,19 @@ export function newInChinese(kind: ChartKind, key: string) {
   return chinese(kind, key, 2, 'popularity.desc', { [`${date}.gte`]: day(365), [`${date}.lte`]: day(0) })
 }
 
+/** The films and shows most looked at today, ranked together. */
+export async function trendingToday(key: string): Promise<Record<ChartKind, ProviderIds[]>> {
+  const out: Record<ChartKind, ProviderIds[]> = { Movie: [], Series: [] }
+  for (let page = 1, rank = 0; page <= PAGES; page++) {
+    const r = await ask('trending/all/day', key, { page })
+    if (!r.ok) throw new Error(`HTTP ${r.status} from TMDB`)
+    for (const x of ((await r.json()) as { results?: { id: number; media_type: string }[] }).results ?? []) {
+      const kind = x.media_type === 'movie' ? 'Movie' : x.media_type === 'tv' ? 'Series' : undefined
+      if (kind) out[kind].push({ tmdb: String(x.id), rank: rank++ })
+    }
+  }
+  return out
+}
+
 /** What people who liked this title like too. */
 export const recommended = (kind: ChartKind, tmdbId: string, key: string) => list(`${path(kind)}/${tmdbId}/recommendations`, key, 2)

@@ -3,17 +3,19 @@
 // the background and kept, so opening the page never waits for them.
 import { createSignal } from 'solid-js'
 import { type ChartKind, type Charts, type ChartSource, GENRES, interleave, type ListName, liveCharts, type Lists, type ProviderIds } from '../api/charts'
+import { genresOf } from '../api/genres'
 import { recommended } from '../api/tmdb'
 import type { Item } from '../api/types'
 import { byQuality, identity, ids, inOrder, merge, range, resolution } from '../api/versions'
 import { server, session, settings } from './app'
 import { steady } from './cache'
-import { rating } from './ratings'
+import { rating, ratingsIn } from './ratings'
 
-const SHOWN = 24, ENOUGH = 7, GOOD = 8, SEEDS = 4
+export const SHOWN = 24, ENOUGH = 7
+const GOOD = 8, SEEDS = 4, TOP = 10
 const DAY = 86_400_000, YEAR = 365 * DAY, MATCH_AGAIN = 6 * 3_600_000
 const DIRECTORS = 2, ACTORS = 3, STORY = 400
-const KEY = 'cinder.rows', LISTS_KEY = 'cinder.charts', BECAUSE_KEY = 'cinder.because', OLD_KEYS = ['cinder.trending', 'cinder.trending.2']
+const KEY = 'cinder.rows', LISTS_KEY = 'cinder.charts.2', BECAUSE_KEY = 'cinder.because', OLD_KEYS = ['cinder.trending', 'cinder.trending.2', 'cinder.charts']
 const KINDS: ChartKind[] = ['Movie', 'Series']
 
 export type Genre = (typeof GENRES)[number] | 'chinese'
@@ -26,10 +28,10 @@ interface KeptLists { day: string; tmdb: boolean; charts: Charts }
 interface Because { seed: string; name: string; liked: boolean; day: string; tmdb: boolean; items: Item[] }
 type KeptBecause = { user: string } & Partial<Record<ChartKind, Because>>
 
-const user = () => `${session()?.server}|${session()?.userId}`
-const today = () => new Date().toDateString()
-const read = <T>(key: string): T | undefined => { try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? undefined } catch { return undefined } }
-const write = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON.stringify(v)) } catch { /* Full. It is worked out again next time. */ } }
+export const user = () => `${session()?.server}|${session()?.userId}`
+export const day = () => new Date().toDateString()
+export const read = <T>(key: string): T | undefined => { try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? undefined } catch { return undefined } }
+export const write = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON.stringify(v)) } catch { /* Full. It is worked out again next time. */ } }
 
 let source: ChartSource = liveCharts
 export const useCharts = (s: ChartSource) => { source = s }
@@ -65,7 +67,7 @@ export { version as rowsVersion }
 export { looking }
 
 /** What the page shows of these titles and no more, since they are kept in localStorage. */
-async function describe(kind: ChartKind, chosen: Item[], copies: Item[]): Promise<Map<string, Item>> {
+export async function describe(kind: ChartKind, chosen: Item[], copies: Item[]): Promise<Map<string, Item>> {
   const wanted = new Set(chosen.map(identity)), of = copies.filter((c) => wanted.has(identity(c)))
   const full = await server().details(kind, [...new Set([...chosen, ...of].map((i) => i.Id))])
   const byId = new Map(full.map((i) => [i.Id, i])), byTitle = new Map<string, Item[]>()
@@ -96,7 +98,7 @@ async function match(kind: ChartKind, lists: Lists, old?: Rows): Promise<Rows> {
   const rows: Rows = {}
   for (const [name, list] of Object.entries(lists) as [ListName, ProviderIds[]][]) {
     const l = pick(list, name === 'new' ? isNew : undefined)
-    if (l.length >= (name === 'trending' ? 1 : ENOUGH)) rows[name] = l
+    if (l.length >= (name === 'trending' || name === 'today' ? 1 : ENOUGH)) rows[name] = l
   }
   const top = pick(all, (i) => (rating(i) ?? 0) >= GOOD)
   if (top.length >= ENOUGH) rows.top = top
@@ -110,21 +112,22 @@ let running: Promise<void> | undefined
 /** Reads the lists once a day, and looks for their titles in the library again every few hours. What was there stays up when it fails. */
 export function refreshRows(): Promise<void> {
   return (running ??= (async () => {
+    await ratingsIn
     const who = user(), tmdb = settings().tmdbKey || undefined, had = load()
     let lists = read<KeptLists>(LISTS_KEY)
     const matchAll = async (charts: Charts, full: boolean) => {
       const Movie = await match('Movie', charts.Movie, kept?.rows.Movie), Series = await match('Series', charts.Series, kept?.rows.Series)
       if (who === user() && Object.keys(Movie).length + Object.keys(Series).length) save({ user: who, at: Date.now(), full, rows: { Movie, Series } })
     }
-    const due = lists?.day !== today() || lists.tmdb !== !!tmdb
+    const due = lists?.day !== day() || lists.tmdb !== !!tmdb
     if (due) {
       const popular = await source.popular(tmdb)
       // The very first time, what is popular shows as soon as it is known.
       if (!had) await matchAll(popular, false)
       const others = await source.others(tmdb), was = lists?.charts
-      const of = (kind: ChartKind): Lists => { const l = { ...was?.[kind], ...others[kind], ...popular[kind] }; if (!tmdb) delete l.chinese; return l }
+      const of = (kind: ChartKind): Lists => { const l = { ...was?.[kind], ...others[kind], ...popular[kind] }; if (!tmdb) { delete l.chinese; delete l.today } return l }
       if (KINDS.some((k) => Object.keys(popular[k]).length + Object.keys(others[k]).length)) {
-        lists = { day: today(), tmdb: !!tmdb, charts: { Movie: of('Movie'), Series: of('Series') } }
+        lists = { day: day(), tmdb: !!tmdb, charts: { Movie: of('Movie'), Series: of('Series') } }
         write(LISTS_KEY, lists)
       }
     }
@@ -136,10 +139,6 @@ export function refreshRows(): Promise<void> {
 export function keyChanged() { setVersion((n) => n + 1); return refreshRows().then(refreshRows) }
 
 // ---- Because you watched ----
-// Servers name genres in whatever language their data came in, so the same one has several names.
-const SAME: [RegExp, string][] = [[/sci|科幻/i, 'scifi'], [/action|动作|動作/i, 'action'], [/advent|冒险|冒險/i, 'adventure'], [/crime|犯罪/i, 'crime'], [/comed|喜剧|喜劇/i, 'comedy'], [/anim|动画|動畫/i, 'animation'], [/horror|恐怖/i, 'horror'], [/roman|爱情|愛情/i, 'romance'], [/docu|纪录|紀錄/i, 'documentary'], [/thrill|惊悚|驚悚/i, 'thriller'], [/myst|悬疑|懸疑/i, 'mystery'], [/fanta|奇幻/i, 'fantasy'], [/famil|家庭/i, 'family'], [/hist|历史|歷史/i, 'history'], [/war|战争|戰爭/i, 'war'], [/drama|剧情|劇情/i, 'drama'], [/music|音乐|音樂/i, 'music'], [/west|西部/i, 'western']]
-const genresOf = (i: Item) => new Set((i.Genres ?? []).flatMap((g) => SAME.filter(([r]) => r.test(g)).map(([, n]) => n)))
-
 /** The server's own similar titles, with those that share more genres and are better rated moved up. */
 async function alike(seed: Item): Promise<Item[]> {
   const mine = genresOf(seed), list = await server().similar(seed.Id, 48)
@@ -147,13 +146,18 @@ async function alike(seed: Item): Promise<Item[]> {
   return list.map((i, n) => ({ i, s: score(i, n) })).sort((a, b) => b.s - a.s).map((x) => x.i)
 }
 
-async function goesWith(kind: ChartKind, seed: Item): Promise<Item[]> {
+/** Titles that go with this one, best first and unseen, and the copies found of them. */
+export async function candidates(kind: ChartKind, seed: Item): Promise<{ list: Item[]; copies: Item[] }> {
   const key = settings().tmdbKey, id = ids(seed).tmdb
   const unseen = (l: Item[]) => merge(l).filter((i) => identity(i) !== identity(seed) && !i.UserData?.Played)
   let copies: Item[] = [], list: Item[] = []
   if (key && id) try { const wanted = await recommended(kind, id, key); copies = await server().find(kind, wanted); list = unseen(inOrder(wanted, copies)) } catch { /* The server's own, then. */ }
   if (list.length < ENOUGH) list = unseen([...list, ...await alike(seed).catch(() => [])])
-  list = list.slice(0, SHOWN)
+  return { list: list.slice(0, SHOWN), copies }
+}
+
+async function goesWith(kind: ChartKind, seed: Item): Promise<Item[]> {
+  const { list, copies } = await candidates(kind, seed)
   if (list.length < ENOUGH) return []
   const full = await describe(kind, list, copies)
   return list.flatMap((i) => full.get(i.Id) ?? [])
@@ -172,9 +176,9 @@ export async function refreshBecause(): Promise<void> {
       let row: Because | undefined
       for (const seed of seeds.slice(0, SEEDS)) {
         const had = because?.[kind]
-        if (had && had.seed === identity(seed) && had.day === today() && had.tmdb === tmdb) { row = had; break }
+        if (had && had.seed === identity(seed) && had.day === day() && had.tmdb === tmdb) { row = had; break }
         const items = await goesWith(kind, seed)
-        if (items.length) { row = { seed: identity(seed), name: seed.Name, liked, day: today(), tmdb, items: steady(had?.items, items) }; break }
+        if (items.length) { row = { seed: identity(seed), name: seed.Name, liked, day: day(), tmdb, items: steady(had?.items, items) }; break }
       }
       if (who !== user()) return
       if (row === because?.[kind]) continue
@@ -198,6 +202,16 @@ export function rowsFor(kind: ChartKind): Row[] {
     { key: 'top', items: r.top ?? [] },
   ]
   return rows.filter((x) => x.items.length)
+}
+/** Every title in the rows. */
+export const pool = () => { const r = load()?.rows; return r ? KINDS.flatMap((k) => Object.values(r[k]).flat()) : [] }
+/** The ten most popular films and shows together: in TMDB's order when there is a key, else in turn from both lists. */
+export function today(): Item[] {
+  const r = load()?.rows, charts = settings().tmdbKey ? read<KeptLists>(LISTS_KEY)?.charts : undefined
+  if (!r) return []
+  const ranked = charts ? KINDS.flatMap((k) => { const at = new Map(charts[k].today?.map((x) => [x.tmdb, x.rank ?? 0])); return (r[k].today ?? []).map((i) => ({ i, n: at.get(ids(i).tmdb) ?? 999 })) }).sort((a, b) => a.n - b.n).map((x) => x.i) : []
+  const [films, shows] = KINDS.map((k) => r[k].trending ?? [])
+  return merge(ranked.length >= TOP ? ranked : Array.from({ length: SHOWN }, (_, n) => [films[n], shows[n]]).flat().filter(Boolean)).slice(0, TOP)
 }
 /** Whether all rows have been worked out once. Until then more may follow within moments. */
 export const isFull = () => !!load()?.full

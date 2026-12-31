@@ -9,6 +9,9 @@ declare global { interface Window { __ratings?: [count: number, data: string, ma
 
 let ids = new Uint32Array(0), marks = new Uint8Array(0), made = 0
 const [ready, setReady] = createSignal(false)
+let arrived!: () => void
+/** Done once it is known whether there is a table. */
+export const ratingsIn = new Promise<void>((r) => { arrived = r })
 const [version, setVersion] = createSignal(0)
 
 function unpack() {
@@ -23,11 +26,11 @@ function unpack() {
     made = window.__ratings[2]
     window.__ratings = undefined
   }
-  setReady(true); setVersion((n) => n + 1)
+  setReady(true); setVersion((n) => n + 1); arrived()
 }
 
 export function loadRatings() {
-  if (import.meta.env.DEV) return void setReady(true)
+  if (import.meta.env.DEV) { setReady(true); arrived(); return }
   const s = document.createElement('script')
   s.src = `ratings.js?${Date.now()}`; s.async = true
   s.onload = s.onerror = () => { unpack(); s.remove() }

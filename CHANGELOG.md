@@ -2,6 +2,24 @@
 
 Versions follow [Semantic Versioning](https://semver.org/).
 
+## 0.4.0 - 2026-12-31
+
+### Added
+
+- Home picks something to watch. Below Continue Watching come For You Tonight, which says what each title was picked for, Top 10 Today, Just Added with only the new and well-rated titles from all libraries, By Mood, and Saved for Later with your unwatched favorites. Films and shows are mixed.
+
+### Changed
+
+- Continue Watching includes the next episode of the shows you follow and lists each title once, last watched first. It replaces Up Next.
+- The rows of recently added titles, one for each library, are gone from Home. Each library still opens with its latest titles.
+- Libraries show their own name over artwork from one of their titles. The server's covers often have a name in another language drawn into them.
+- Genres are in the language of the interface, whatever language the server has them in.
+
+### Fixed
+
+- Going back to Home from another tab also moves the focus to Home.
+- Age ratings such as "US:PG-13 / US:Rated PG-13" are shortened to "PG-13".
+
 ## 0.3.0 - 2026-12-31
 
 ### Added

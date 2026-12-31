@@ -1,4 +1,5 @@
 import { createContext, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack, useContext, type JSX } from 'solid-js'
+import { certificate } from '../api/genres'
 import type { Item } from '../api/types'
 import { focus, focusFirst, isBack, KEY, move, onKeys } from '../nav/focus'
 import { t } from '../state/i18n'
@@ -78,39 +79,46 @@ export function Tabs<T>(p: { class: string; items: T[]; label: (x: T) => string;
 /** An image that fades in once it is decoded, so nothing pops or paints half-loaded. */
 export function Img(p: { src?: string; class?: string; alt?: string }) {
   const [ready, setReady] = createSignal(false)
-  createEffect(() => { p.src; setReady(false) })
-  return <Show when={p.src}><img class={p.class} classList={{ ready: ready() }} src={p.src} alt={p.alt ?? ''} decoding="async" draggable={false} onLoad={() => setReady(true)} /></Show>
+  // The same address again loads nothing again, so only another one starts over.
+  const src = createMemo(() => p.src)
+  createEffect(() => { src(); setReady(false) })
+  return <Show when={src()}><img class={p.class} classList={{ ready: ready() }} src={src()} alt={p.alt ?? ''} decoding="async" draggable={false} onLoad={() => setReady(true)} /></Show>
 }
 
 export type CardKind = 'poster' | 'wide'
 export const CARD = { poster: { w: 232, h: 348, gap: 28 }, wide: { w: 416, h: 234, gap: 32 } }
 
-export function Card(p: { item: Item; kind: CardKind; x?: number; caption?: boolean; onPress: () => void; onHold?: () => void; onFocus?: () => void; first?: boolean }) {
+export function Card(p: { item: Item; kind: CardKind; x?: number; caption?: boolean; note?: string; rank?: number; named?: boolean; onPress: () => void; onHold?: () => void; onFocus?: () => void; first?: boolean }) {
   const src = () => (p.kind === 'poster' ? art.poster(p.item) : art.wide(p.item))
   return (
     <Press class={`card ${p.kind}`} label={p.item.Name} first={p.first} style={p.x === undefined ? undefined : { transform: `translateX(${p.x}px)` }} onPress={p.onPress} onHold={p.onHold} onFocus={p.onFocus}>
+      <Show when={p.rank}>{(n) => <span class="rank" classList={{ two: n() > 9 }} aria-hidden="true">{n()}</span>}</Show>
       <div class="art">
-        <div class="blank">{p.item.Name}</div>
+        <Show when={!p.named}><div class="blank">{p.item.Name}</div></Show>
         <Img src={src()} />
+        <Show when={p.named}><div class="name">{p.item.Name}</div></Show>
         <Show when={art.progress(p.item) > 0}><div class="bar"><i style={{ transform: `scaleX(${art.progress(p.item)})` }} /></div></Show>
         <Show when={p.item.UserData?.Played}><div class="seen"><Icon name="check" /></div></Show>
       </div>
       <Show when={p.caption}>
         <div class="caption">
           <b>{p.item.Type === 'Episode' && p.item.IndexNumber != null && !p.item.SeriesName ? `${p.item.IndexNumber}. ${p.item.Name}` : art.title(p.item)}</b>
-          <span>{[p.item.SeriesName ? art.episodeTag(p.item) : '', art.progress(p.item) ? '' : art.runtime(p.item.RunTimeTicks)].filter(Boolean).join(' · ')}</span>
+          <span>{p.note ?? [p.item.SeriesName ? art.episodeTag(p.item) : '', art.progress(p.item) ? '' : art.runtime(p.item.RunTimeTicks)].filter(Boolean).join(' · ')}</span>
         </div>
       </Show>
     </Press>
   )
 }
 
+/** Room for the numeral beside each poster of a ranked shelf. */
+const RANK_W = 128
+
 /** A horizontal shelf. Only the cards near the focused one exist, so long shelves cost nothing extra. */
-export function Shelf(p: { title: string; items: Item[]; kind: CardKind; caption?: boolean; start?: number; onPress: (i: Item) => void; onHold?: (i: Item) => void; onFocus?: (i: Item) => void }) {
+export function Shelf(p: { title: string; items: Item[]; kind: CardKind; caption?: boolean; ranked?: boolean; note?: (i: Item) => string | undefined; start?: number; onPress: (i: Item) => void; onHold?: (i: Item) => void; onFocus?: (i: Item) => void }) {
   const [at, setAt] = createSignal(Math.max(0, p.start ?? 0))
   createEffect(() => setAt(Math.max(0, p.start ?? 0)))
   onLeft(() => setAt(Math.max(0, p.start ?? 0)))
-  const c = () => CARD[p.kind], step = () => c().w + c().gap
+  const c = () => CARD[p.kind], inset = () => (p.ranked ? RANK_W : 0), step = () => c().w + c().gap + inset()
   const fit = () => Math.floor(1760 / step())
   const lead = () => Math.max(0, Math.min(at(), p.items.length - fit()))
   const from = () => Math.max(0, lead() - 2)
@@ -122,7 +130,7 @@ export function Shelf(p: { title: string; items: Item[]; kind: CardKind; caption
         <div class="track" data-group="row" style={{ height: `${c().h + (p.caption ? 84 : 0)}px`, transform: `translateX(${-lead() * step()}px)` }}>
           <For each={shown()}>{(it, i) => {
             const n = () => from() + i()
-            return <Card item={it} kind={p.kind} caption={p.caption} x={n() * step()} first={n() === at()} onPress={() => p.onPress(it)} onHold={p.onHold && (() => p.onHold!(it))} onFocus={() => { setAt(n()); p.onFocus?.(it) }} />
+            return <Card item={it} kind={p.kind} caption={p.caption} note={p.note?.(it)} rank={p.ranked ? n() + 1 : undefined} x={n() * step() + inset()} first={n() === at()} onPress={() => p.onPress(it)} onHold={p.onHold && (() => p.onHold!(it))} onFocus={() => { setAt(n()); p.onFocus?.(it) }} />
           }}</For>
         </div>
       </section>
@@ -205,12 +213,12 @@ export function Title(p: { item: Item }) {
 }
 
 export function Facts(p: { item: Item }) {
-  const list = () => [p.item.Type === 'Episode' ? art.episodeTag(p.item) : '', String(p.item.ProductionYear ?? ''), p.item.Type === 'Series' ? (p.item.RecursiveItemCount ? t('episodeCount', p.item.RecursiveItemCount) : '') : art.runtime(p.item.RunTimeTicks), art.genres(p.item).slice(0, 2).join(', ')].filter(Boolean)
+  const list = () => [p.item.Type === 'Episode' ? art.episodeTag(p.item) : '', String(p.item.ProductionYear ?? ''), p.item.Type === 'Series' ? (p.item.RecursiveItemCount ? t('episodeCount', p.item.RecursiveItemCount) : '') : art.runtime(p.item.RunTimeTicks), art.genreNames(p.item).slice(0, 2).join(t('comma'))].filter(Boolean)
   return (
     <div class="facts">
       <Show when={rating(p.item)}>{(r) => <span class="score"><Icon name="star" />{r().toFixed(1)}</span>}</Show>
       <For each={list()}>{(x) => <span>{x}</span>}</For>
-      <Show when={p.item.OfficialRating}><span class="cert">{p.item.OfficialRating}</span></Show>
+      <Show when={certificate(p.item)}><span class="cert">{certificate(p.item)}</span></Show>
       <Show when={art.quality(p.item)}><span class="cert">{art.quality(p.item)}</span></Show>
     </div>
   )
