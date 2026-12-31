@@ -19,8 +19,9 @@ Open <http://localhost:5173/?mock> for a demo library that needs no server. Use 
 | `npm run package` | Builds the release package in `out/` |
 | `npm run deploy` | Builds with IMDb's ratings included and installs it on your own TV over SSH |
 | `npm run server -- <address> <user>` | Signs Cinder on the TV in to a server |
+| `npm run tmdb` | Gives Cinder on the TV the TMDB API key in `~/.config/cinder/tmdb-key` |
 
-`deploy` and `server` need a rooted TV that `ssh lgtv` reaches. Use `-- --host=<name>` for another SSH host, and `npm run deploy -- --launch` to open Cinder afterward.
+`deploy`, `server` and `tmdb` need a rooted TV that `ssh lgtv` reaches. Use `-- --host=<name>` for another SSH host, and `npm run deploy -- --launch` to open Cinder afterward.
 
 IMDb's data is for personal use only. Never publish a package built with `npm run deploy`.
 
@@ -28,12 +29,12 @@ IMDb's data is for personal use only. Never publish a package built with `npm ru
 
 | Folder | Contents |
 |---|---|
-| `src/api` | Emby, the trending lists, and the demo library |
+| `src/api` | Emby, the lists behind the recommendations, TMDB, and the demo library |
 | `src/nav` | Focus and remote control keys |
 | `src/platform` | What only the TV can do |
 | `src/player` | Playback, subtitles and speeds |
 | `src/screens`, `src/ui` | Pages and shared components |
-| `src/state` | Settings, session, caches and text in both languages |
+| `src/state` | Settings, session, caches, recommendations and text in both languages |
 | `webos` | App metadata, icons, and the script that updates ratings on the TV |
 | `site` | The project page. `scripts/site.mjs` adds the Homebrew Channel repository. |
 

@@ -1,4 +1,5 @@
 // A made-up library for working on the interface without a server: open the dev server with ?mock.
+import { type ChartKind, type ChartSource, GENRES, type Lists } from './charts'
 import type { Item, MediaServer, MediaSource } from './types'
 
 const T = 600_000_000
@@ -29,6 +30,7 @@ const plots = [
 const art = import.meta.glob<string>('./mock-art/*.jpg', { eager: true, query: '?url', import: 'default' })
 const make = (n: number, Type: string): Item => ({
   Id: `${Type}-${n}`, Name: names[n % names.length], Type, Overview: plots[n % names.length], ProductionYear: 2012 + (n % 14), OfficialRating: ['PG-13', 'TV-MA', 'R'][n % 3], CommunityRating: 6.43 + (n % 28) / 10,
+  ProviderIds: { Tmdb: String(n + 1) }, PremiereDate: new Date(Date.now() - n * 9 * 86_400_000).toISOString(),
   RunTimeTicks: Type === 'Series' ? undefined : (92 + n * 3) * T, Genres: [['Drama', 'Mystery'], ['Science Fiction', 'Thriller'], ['Adventure', 'Drama']][n % 3], ImageTags: { Primary: 'x' }, BackdropImageTags: ['x'], UserData: {},
   People: ['Mara Ellison', 'Tomas Reyes', 'Ines Okafor', 'Jun Takeda', 'Oskar Lind', 'Priya Anand', 'Cole Barrett', 'Lena Fuchs'].map((Name, i) => ({ Id: `p${i}`, Name, Type: i === 7 ? 'Director' : 'Actor', Role: ['Edith', 'Marlow', 'Captain Voss', 'The Clerk', 'Anders', 'Dr. Rao', 'Wes', 'Director'][i] })),
 })
@@ -49,13 +51,29 @@ export const mockServer: MediaServer = {
   views: () => later([{ Id: 'm', Name: 'Movies', Type: 'CollectionFolder', CollectionType: 'movies' }, { Id: 't', Name: 'TV Shows', Type: 'CollectionFolder', CollectionType: 'tvshows' }]),
   resume: () => later(resume), nextUp: (id) => later(id ? [episode(shows.find((s) => s.Id === id)!, 1, 3)] : [3, 9, 14].map((n) => episode(shows[n], 1, 3))),
   latest: (p) => later((p === 'm' ? movies : shows).slice(4, 24)),
-  library: (l) => l.favorites ? later({ Items: [...shows, ...movies].filter((x) => favorites.has(x.Id)), TotalRecordCount: favorites.size }) : later({ Items: (l.parentId === 'm' ? movies : shows).slice(l.start, l.start + l.limit), TotalRecordCount: l.parentId === 'm' ? movies.length : shows.length }),
+  library: (l) => {
+    const all = l.favorites ? [...shows, ...movies].filter((x) => favorites.has(x.Id)) : l.parentId === 'm' ? movies : shows
+    const by = l.sortBy.split(',')[0], key = (x: Item) => (by === 'SortName' ? x.Name : by === 'PremiereDate' ? x.ProductionYear! : by === 'CommunityRating' ? x.CommunityRating! : 0)
+    const sorted = [...all].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0) * (l.sortOrder === 'Descending' ? -1 : 1))
+    return later({ Items: sorted.slice(l.start, l.start + l.limit), TotalRecordCount: all.length })
+  },
   search: (s) => later([...movies.slice(0, 20), ...shows.slice(0, 20)].filter((x) => x.Name.toLowerCase().includes(s.toLowerCase()))),
   item: (id) => later(find(id)), seasons: (id) => later([1, 2].map((n) => ({ Id: `${id}-s${n}`, Name: `Season ${n}`, Type: 'Season', IndexNumber: n }))),
   episodes: (id, s) => later([1, 2, 3, 4, 5, 6, 7, 8].map((e) => episode(shows.find((x) => x.Id === id)!, s?.endsWith('2') ? 2 : 1, e))),
   versions: async (i) => i.Type === 'Series' ? [{ key: i.Id, item: i, source: sources(movies[0])[1], episodes: 16 }] : sources(i).map((source) => ({ key: `${i.Id}:${source.Id}`, item: i, source })),
-  similar: () => later(movies.slice(20, 34)), byProviderIds: (type) => later(type === 'Movie' ? movies.slice(20, 40).map((m) => ({ ...m, MediaSources: sources(m) })) : shows.slice(20, 40).map((s) => ({ ...s, RecursiveItemCount: 16 }))), setFavorite: async (id, on) => { if (on) favorites.add(id); else favorites.delete(id) }, setPlayed: async () => {}, playback: (id) => later({ sources: sources(find(id)), playSessionId: 'x' }),
+  similar: () => later(movies.slice(20, 34)), played: (type) => later((type === 'Movie' ? movies : shows).slice(8, 9)),
+  find: (type, wanted) => later((type === 'Movie' ? movies : shows).filter((x) => wanted.some((w) => w.tmdb === x.ProviderIds!.Tmdb))),
+  details: (type, ids) => later((type === 'Movie' ? movies.map((m) => ({ ...m, MediaSources: sources(m) })) : shows.map((s) => ({ ...s, RecursiveItemCount: 16 }))).filter((x) => ids.includes(x.Id))),
+  setFavorite: async (id, on) => { if (on) favorites.add(id); else favorites.delete(id) }, setPlayed: async () => {}, playback: (id) => later({ sources: sources(find(id)), playSessionId: 'x' }),
   streamUrl: () => new URLSearchParams(location.search).get('video') ?? '', subtitleUrl: (_i, _s, n) => 'data:text/vtt,' + encodeURIComponent(`WEBVTT\n\n00:00:01.000 --> 00:00:09.000\n${n === 4 ? '她说那张地图从来没有画完。' : 'She said the map\nwas never finished.'}\n\n00:00:10.000 --> 00:10:00.000\n${n === 4 ? '我们得一直往北走。' : 'We have to keep going north.'}`), report: async () => {},
   // Backdrops are fetched by a worker made from a blob, which needs the whole address.
   image: (id, kind) => new URL(art[`./mock-art/${String(Number(id.match(/\d+/)![0]) % names.length).padStart(2, '0')}-${kind === 'Primary' && !/e\d$/.test(id) ? 'poster' : 'wide'}.jpg`], location.href).href,
+}
+
+/** Made-up lists, so the demo needs no network either. Each row starts at another picture. */
+const lists = (make: (from: number) => Lists): Record<ChartKind, Lists> => ({ Movie: make(1), Series: make(8) })
+const run = (from: number, n = 20) => Array.from({ length: n }, (_, i) => ({ tmdb: String(from + ((i * 7) % 20)) }))
+export const mockCharts: ChartSource = {
+  popular: () => later(lists((n) => ({ trending: run(n + 20) }))),
+  others: (tmdbKey) => later(lists((n) => ({ ...Object.fromEntries(GENRES.map((g, i) => [g, run(n + i * 3 + 1, 12 + i)])), ...(tmdbKey && { chinese: run(n + 14, 9) }), new: run(n + 5) }))),
 }

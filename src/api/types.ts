@@ -28,7 +28,7 @@ export interface Item {
   ParentBackdropItemId?: string; ParentBackdropImageTags?: string[]; ParentLogoItemId?: string; ParentLogoImageTag?: string
   SeriesPrimaryImageTag?: string; UserData?: UserData; People?: Person[]; Chapters?: Chapter[]; MediaSources?: MediaSource[]
   PremiereDate?: string; ChildCount?: number; RecursiveItemCount?: number; ProviderIds?: Record<string, string>
-  /** The best version on the server. Not from the server: see state/trending.ts. */
+  /** The best version on the server. Not from the server: see state/recommend.ts. */
   Quality?: { resolution: string; range: 'SDR' | 'HDR' | 'Dolby Vision' }
 }
 
@@ -48,9 +48,13 @@ export interface MediaServer {
   item(id: string): Promise<Item>
   seasons(seriesId: string): Promise<Item[]>
   episodes(seriesId: string, seasonId?: string): Promise<Item[]>
-  similar(id: string): Promise<Item[]>
-  /** Every copy the library has of these titles, in the order given, with people and, for films, files. Titles it lacks are left out. */
-  byProviderIds(type: 'Movie' | 'Series', wanted: ProviderIds[]): Promise<Item[]>
+  similar(id: string, limit?: number): Promise<Item[]>
+  /** What was played last, latest first: films, or the shows of the episodes. Titles hardly begun are left out. */
+  played(type: 'Movie' | 'Series'): Promise<Item[]>
+  /** Every copy the library has of these titles, in no order and with little more than their ids. Titles it lacks are left out. */
+  find(type: 'Movie' | 'Series', wanted: ProviderIds[]): Promise<Item[]>
+  /** These items with people and, for films, files. */
+  details(type: 'Movie' | 'Series', ids: string[]): Promise<Item[]>
   /** Every version of a film or show, the given one included. */
   versions(item: Item): Promise<Version[]>
   setFavorite(id: string, on: boolean): Promise<void>

@@ -7,7 +7,7 @@ import { forgetAll, outdateAll } from './cache'
 const read = <T>(k: string, d: T): T => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) ?? 'null') } } catch { return d } }
 
 // Settings
-const defaults = { preferSdr: true, hdrBoost: false, autoNext: true, audioLang: '', subtitleLang: 'dual' }
+const defaults = { preferSdr: true, hdrBoost: false, autoNext: true, audioLang: '', subtitleLang: 'dual', tmdbKey: '' }
 export type Settings = typeof defaults
 const [settings, setSettingsSignal] = createSignal<Settings>(read('cinder.settings', defaults))
 export { settings }

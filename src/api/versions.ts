@@ -4,7 +4,7 @@ import type { ProviderIds } from './charts'
 import type { Item, MediaSource } from './types'
 
 /** TMDB ids sometimes come with a slug: "171802-blade-runner-2099". Key case varies too. */
-function ids(i: Item) {
+export function ids(i: Item) {
   const p = Object.fromEntries(Object.entries(i.ProviderIds ?? {}).map(([k, v]) => [k.toLowerCase(), String(v ?? '')]))
   return { tmdb: p.tmdb?.match(/^\d+/)?.[0], imdb: p.imdb?.match(/^tt\d+/)?.[0], tvdb: p.tvdb }
 }

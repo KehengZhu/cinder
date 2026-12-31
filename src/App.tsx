@@ -1,12 +1,12 @@
-import { batch, createEffect, createMemo, createResource, createSignal, For, Match, onCleanup, onMount, Show, Switch, type JSX } from 'solid-js'
+import { batch, createEffect, createMemo, createResource, createSignal, For, Match, onCleanup, on, onMount, Show, Switch, type JSX } from 'solid-js'
 import type { Item } from './api/types'
 import { focusFirst, isBack, onKeys } from './nav/focus'
 import { BY_ADDED, FAVORITES, firstPage, lastPage } from './state/library'
-import { refreshTrending } from './state/trending'
+import { refreshBecause, refreshRows } from './state/recommend'
 import { exitApp } from './platform/webos'
-import { pop, server, session, stack, toastText } from './state/app'
+import { libraryVersion, pop, server, session, stack, toastText } from './state/app'
 import { t } from './state/i18n'
-import { Icon, Press, Shown } from './ui/kit'
+import { Icon, Press, Shown, TAB_REST_MS } from './ui/kit'
 import Detail from './screens/Detail'
 import Home from './screens/Home'
 import Libraries from './screens/Libraries'
@@ -26,8 +26,7 @@ export function App() {
 }
 
 const MAX_LIBRARY_TABS = 4
-// A tab opens once focus rests on it, so passing over tabs loads nothing.
-const REST_MS = 140, SLIDE_PX = 40, SLIDE_MS = 200, PREPARE_MS = 2500, QUIET_MS = 1000
+const SLIDE_PX = 40, SLIDE_MS = 200, PREPARE_MS = 2500, QUIET_MS = 1000
 const VIDEO_LIBRARIES = new Set(['movies', 'tvshows', 'homevideos', 'boxsets', 'musicvideos'])
 
 function Shell() {
@@ -60,7 +59,7 @@ function Shell() {
   }
   const rest = (id: string) => {
     settle()
-    if (id !== tab()) { waiting = id; resting = window.setTimeout(() => open(id), REST_MS) }
+    if (id !== tab()) { waiting = id; resting = window.setTimeout(() => open(id), TAB_REST_MS) }
   }
   /** Goes into a tab's page. One with nothing to focus yet takes focus itself as soon as it has. */
   const enter = (id: string) => {
@@ -85,11 +84,12 @@ function Shell() {
   const quiet = async () => { do await new Promise((r) => setTimeout(r, QUIET_MS / 4)); while (!gone && (stack().length || performance.now() - pressed < QUIET_MS || Array.from(page.querySelectorAll('img')).some((i) => !i.complete))) }
   const prepare = setTimeout(async () => {
     for (const { view } of tabs()) if (!lastPage(view, BY_ADDED)) await firstPage(view, BY_ADDED).catch(() => {})
-    await refreshTrending()
+    await refreshRows()
     for (const id of [...tabs().map((x) => x.id), ...(many() ? ['libraries'] : [])]) { await quiet(); if (gone) return; build(id) }
   }, PREPARE_MS)
   // The TV may keep the app open for days.
-  const daily = setInterval(() => void refreshTrending(), 3_600_000)
+  const daily = setInterval(() => void refreshRows(), 3_600_000)
+  createEffect(on(libraryVersion, () => void refreshBecause(), { defer: true }))
   onCleanup(() => { gone = true; clearTimeout(prepare); clearInterval(daily) })
   const toNav = () => { root.querySelector<HTMLElement>('nav .selected')?.focus({ preventScroll: true }) }
   onCleanup(onKeys((e) => {

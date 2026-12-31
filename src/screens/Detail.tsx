@@ -8,7 +8,7 @@ import { streamsOf } from '../player/tracks'
 import { libraryVersion, push, server, toast, touchFavorites, touchLibrary } from '../state/app'
 import { t } from '../state/i18n'
 import * as art from '../ui/art'
-import { Backdrop, Facts, Icon, Img, Menu, Press, Scroller, Shelf, Title } from '../ui/kit'
+import { Backdrop, Facts, Icon, Img, Menu, Press, Scroller, Shelf, Tabs, Title } from '../ui/kit'
 
 const SUBTITLES = { dual: 'dualSubs', zh: 'zhSubs', en: 'enSubs', none: 'noSubs' } as const
 const spoken = (s: MediaSource) => languages(streamsOf(s, 'Subtitle'))
@@ -110,9 +110,7 @@ export default function Detail(p: { item: Item }) {
         <Show when={isShow && seasons()?.length}>
           <section class="episodes">
             <Show when={seasons()!.length > 1} fallback={<h2>{t('episodes')}</h2>}>
-              <div class="seasons" data-group="row">
-                <For each={seasons()}>{(s) => <Press class="tab" selected={season() === s.Id} first={season() === s.Id} onPress={() => setSeason(s.Id)}>{s.IndexNumber ? t('season', s.IndexNumber) : s.Name}</Press>}</For>
-              </div>
+              <Tabs class="seasons" items={seasons()!} label={(s) => (s.IndexNumber ? t('season', s.IndexNumber) : s.Name)} selected={(s) => season() === s.Id} open={(s) => setSeason(s.Id)} ready={() => !episodes.loading} />
             </Show>
             <Show when={episodes.latest}><Shelf title="" items={episodes.latest!.map((e) => ({ ...e, SeriesName: undefined }))} kind="wide" caption start={episodes.latest!.findIndex((e) => e.Id === target.latest?.Id)} onPress={(e) => play(e, art.seconds(e.UserData?.PlaybackPositionTicks))} /></Show>
           </section>

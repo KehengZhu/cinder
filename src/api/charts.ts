@@ -1,60 +1,34 @@
-// What people are watching now, from two open sources that need no key and let a web page read them.
+// The lists behind the recommendations, from open sources that let a web page read them.
 // Titles come as provider ids, never as names: names are translated, reused and remade.
-//   Cinemeta, Stremio's public catalog: what is popular worldwide, mostly in English
-//   Chinese Wikipedia's most read pages, turned into ids by Wikidata: what is popular in Chinese
-// Nothing about the user or the library is sent to either.
+//   Cinemeta, Stremio's public catalog: what is popular worldwide, by genre and by year
+//   TMDB, only with a key of the user's own: what is popular in Chinese (see tmdb.ts)
+// Nothing about the user or the library is sent to any of them.
+import { inChinese, newInChinese } from './tmdb'
+
 export interface ProviderIds { imdb?: string; tmdb?: string }
 export type ChartKind = 'Movie' | 'Series'
-type Charts = Record<ChartKind, ProviderIds[]>
+export const GENRES = ['Sci-Fi', 'Action', 'Crime', 'Comedy', 'Animation', 'Horror', 'Romance', 'Documentary'] as const
+/** Every list there is: a genre's under its name, and these three. */
+export type ListName = 'trending' | 'chinese' | 'new' | (typeof GENRES)[number]
+export type Lists = Partial<Record<ListName, ProviderIds[]>>
+export type Charts = Record<ChartKind, Lists>
+export interface ChartSource { popular(tmdbKey?: string): Promise<Charts>; others(tmdbKey?: string): Promise<Charts> }
 
-const TIMEOUT_MS = 12_000, FROM_EACH = 45, PAGES = 600, DAY = 86_400_000
+const TIMEOUT_MS = 12_000, AT_ONCE = 2
+const KINDS: ChartKind[] = ['Movie', 'Series']
 
-async function json<T>(url: string, init: RequestInit = {}): Promise<T> {
-  const r = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) })
-  if (!r.ok) throw new Error(`HTTP ${r.status} for ${new URL(url).host}`)
-  return r.json()
-}
-
-async function cinemeta(kind: ChartKind): Promise<ProviderIds[]> {
-  const r = await json<{ metas?: { imdb_id?: string; moviedb_id?: number | string }[] }>(`https://v3-cinemeta.strem.io/catalog/${kind === 'Movie' ? 'movie' : 'series'}/top.json`)
+/** One page of about 50 titles. */
+async function cinemeta(kind: ChartKind, list: string): Promise<ProviderIds[]> {
+  const res = await fetch(`https://v3-cinemeta.strem.io/catalog/${kind === 'Movie' ? 'movie' : 'series'}/${list}.json`, { signal: AbortSignal.timeout(TIMEOUT_MS) })
+  if (!res.ok) throw new Error(`HTTP ${res.status} from Cinemeta`)
+  const r = await res.json() as { metas?: { imdb_id?: string; moviedb_id?: number | string }[] }
   return (r.metas ?? []).map((m) => ({ imdb: m.imdb_id, tmdb: m.moviedb_id ? String(m.moviedb_id) : undefined }))
-}
-
-async function mostRead(): Promise<string[]> {
-  // A day's list is published some hours after that day ends.
-  for (const back of [1, 2]) {
-    const day = new Date(Date.now() - back * DAY).toISOString().slice(0, 10).replaceAll('-', '/')
-    try {
-      const r = await json<{ items: { articles: { article: string }[] }[] }>(`https://wikimedia.org/api/rest_v1/metrics/pageviews/top/zh.wikipedia/all-access/${day}`)
-      return r.items[0].articles.slice(0, PAGES).map((a) => a.article.replaceAll('_', ' '))
-    } catch { /* The day before, then. */ }
-  }
-  return []
-}
-
-async function wikipedia(): Promise<Charts> {
-  const pages = await mostRead()
-  if (!pages.length) return { Movie: [], Series: [] }
-  // P345 is the IMDb id, P4947 a film's TMDB id and P4983 a show's.
-  const query = `SELECT ?n ?imdb ?film ?show WHERE { VALUES ?n { ${pages.map((p) => `${JSON.stringify(p)}@zh`).join(' ')} } ?a schema:name ?n; schema:isPartOf <https://zh.wikipedia.org/>; schema:about ?i. OPTIONAL { ?i wdt:P345 ?imdb } OPTIONAL { ?i wdt:P4947 ?film } OPTIONAL { ?i wdt:P4983 ?show } FILTER(BOUND(?film) || BOUND(?show) || STRSTARTS(?imdb, "tt")) }`
-  type Row = Partial<Record<'n' | 'imdb' | 'film' | 'show', { value: string }>>
-  const r = await json<{ results: { bindings: Row[] } }>('https://query.wikidata.org/sparql?format=json', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: `query=${encodeURIComponent(query)}` })
-  const place = new Map(pages.map((p, i) => [p, i]))
-  const rows = r.results.bindings.sort((a, b) => (place.get(a.n!.value) ?? PAGES) - (place.get(b.n!.value) ?? PAGES))
-  const out: Charts = { Movie: [], Series: [] }
-  for (const x of rows) {
-    const imdb = x.imdb?.value.startsWith('tt') ? x.imdb.value : undefined
-    // Without a TMDB id the kind is unknown. The library search looks for one kind, which settles it.
-    if (x.film || !x.show) out.Movie.push({ imdb, tmdb: x.film?.value })
-    if (x.show || !x.film) out.Series.push({ imdb, tmdb: x.show?.value })
-  }
-  return out
 }
 
 /** Takes from the lists in turn, each title once. */
 export function interleave(...lists: ProviderIds[][]): ProviderIds[] {
   const seen = new Set<string>(), out: ProviderIds[] = []
-  for (let i = 0; i < Math.max(...lists.map((l) => l.length)); i++) for (const l of lists) {
+  for (let i = 0; i < Math.max(0, ...lists.map((l) => l.length)); i++) for (const l of lists) {
     const x = l[i], ids = x ? [x.imdb, x.tmdb].filter((v): v is string => !!v) : []
     if (!ids.length || ids.some((v) => seen.has(v))) continue
     ids.forEach((v) => seen.add(v)); out.push(x)
@@ -62,10 +36,29 @@ export function interleave(...lists: ProviderIds[][]): ProviderIds[] {
   return out
 }
 
-/** Today's charts, most popular first. When a source is down the other fills in. */
-export async function charts(): Promise<Charts> {
-  const [films, shows, wiki] = await Promise.allSettled([cinemeta('Movie'), cinemeta('Series'), wikipedia()])
-  const of = (r: PromiseSettledResult<ProviderIds[]>) => (r.status === 'fulfilled' ? r.value : []).slice(0, FROM_EACH)
-  const read = wiki.status === 'fulfilled' ? wiki.value : { Movie: [], Series: [] }
-  return { Movie: interleave(of(films), read.Movie.slice(0, FROM_EACH)), Series: interleave(of(shows), read.Series.slice(0, FROM_EACH)) }
+/** The live lists. One that can't be read is left out, so that yesterday's can stand in for it. */
+export const liveCharts: ChartSource = {
+  /** What is popular today, with new titles in Chinese in between for those who have a TMDB key. */
+  async popular(tmdbKey) {
+    const of = async (kind: ChartKind): Promise<Lists> => {
+      const lists = await Promise.all([cinemeta(kind, 'top'), tmdbKey ? newInChinese(kind, tmdbKey) : []].map((l) => Promise.resolve(l).catch((): ProviderIds[] => [])))
+      const trending = interleave(...lists)
+      return trending.length ? { trending } : {}
+    }
+    const [Movie, Series] = await Promise.all([of('Movie'), of('Series')])
+    return { Movie, Series }
+  },
+
+  /** The other lists, a few at a time: they are wanted later and must not hold up the interface. */
+  async others(tmdbKey) {
+    const out: Charts = { Movie: {}, Series: {} }, year = new Date().getFullYear()
+    const jobs: (() => Promise<unknown>)[] = KINDS.flatMap((kind) => [
+      ...GENRES.map((g) => async () => { out[kind][g] = await cinemeta(kind, `top/genre=${g}`) }),
+      // Early in a year most of what is new is from the last one.
+      async () => { out[kind].new = [...await cinemeta(kind, `year/genre=${year}`), ...await cinemeta(kind, `year/genre=${year - 1}`)] },
+      ...(tmdbKey ? [async () => { out[kind].chinese = interleave(await inChinese(kind, tmdbKey)) }] : []),
+    ])
+    await Promise.all(Array.from({ length: AT_ONCE }, async () => { for (let j; (j = jobs.shift());) await j().catch(() => {}) }))
+    return out
+  },
 }

@@ -13,7 +13,7 @@
 ## Highlights
 
 - **Made for the remote.** Every screen works with the arrow keys, OK and Back, and pages stay built, so switching between them is instant.
-- **Trending Now.** Movies and TV Shows open with what people are watching right now, limited to titles in your library. Move along the row to see each one's artwork, story, rating, quality and cast.
+- **Something to watch.** Movies and TV Shows open with rows of recommendations: Trending Now, Because You Watched, popular titles by genre, new releases and the best rated. Every title is in your library. Move onto one to see its artwork, story, rating, quality and cast.
 - **Original quality.** Cinder plays the original file through the TV's own video pipeline and never asks the server to transcode.
 - **One entry per title.** Copies of a movie or show in several qualities appear once, with a version menu.
 - **Chinese and English subtitles together.** When a file has both, Cinder can show one above the other.
@@ -71,6 +71,10 @@ npx -p @webos-tools/cli ares-install --device <name> app.cinder.tv_<version>_all
 
 Open Cinder and enter your server's address, your username and your password. An address like `192.168.1.20` is enough: Cinder tries the usual Emby ports.
 
+### TMDB key (optional)
+
+With a free API key from [TMDB](https://www.themoviedb.org/settings/api), Cinder also shows what is popular in Chinese, and Because You Watched uses TMDB's recommendations instead of your server's similar titles. Enter the key in **Settings** → **TMDB API Key**. Without one, whatever needs TMDB stays hidden.
+
 ### Update
 
 In the Homebrew Channel, open Cinder and select **Update**. Otherwise, install the new `.ipk` over the old one. You stay signed in either way.
@@ -90,7 +94,8 @@ Cinder works without root. On a rooted TV with the Homebrew Channel's root servi
 Cinder has no analytics, no ads and no account of its own. It talks to:
 
 - **your Emby server**, for everything about your library. The sign-in token is stored on the TV; your password is not.
-- **Cinemeta, Wikimedia and Wikidata**, once a day, for the public lists behind Trending Now. The matching happens on your own server, and nothing about you or your library is sent to them.
+- **Cinemeta**, once a day, for the public lists behind the recommendations. The matching happens on your own server, and nothing about you or your library is sent to Cinemeta.
+- **TMDB**, only if you enter a key. Cinder sends the key and, for Because You Watched, the TMDB number of a movie or show you watched recently or have in your favorites.
 - **IMDb**, once a week on rooted TVs, to download its ratings file.
 
 ## Troubleshooting
@@ -99,7 +104,7 @@ Cinder has no analytics, no ads and no account of its own. It talks to:
 |---|---|
 | “Can’t reach that server” | Enter the full address with its port, such as `http://192.168.1.20:8096`. Check that the TV is on the same network. |
 | “This TV can’t play this file” | The TV does not support the file's format, and Cinder never transcodes. Pick another version if there is one. |
-| Trending Now is missing | None of today's popular titles are in your library, or the TV could not reach the lists. Cinder tries again every hour. |
+| A row of recommendations is missing | Your library has too few of its titles, or the TV could not reach the lists. Cinder tries again every hour. |
 | Cinder disappeared from the TV | The Developer Mode session ended. Renew it and install Cinder again. |
 
 Something else? [Open an issue.](https://github.com/KehengZhu/cinder/issues)
@@ -118,4 +123,6 @@ npm run package    # builds out/app.cinder.tv_<version>_all.ipk
 
 [MIT](LICENSE). The package includes the [Inter](https://rsms.me/inter/) typeface (SIL Open Font License) and [Solid](https://www.solidjs.com/) (MIT).
 
-Cinder is an independent project. It is not affiliated with Emby, LG or IMDb.
+This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+Cinder is an independent project. It is not affiliated with Emby, LG, IMDb or TMDB.

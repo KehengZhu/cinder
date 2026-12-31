@@ -1,9 +1,13 @@
 import type { Item, ItemPage, LibraryQuery, MediaServer, MediaSource, PlaybackReport, Session } from './types'
 import { deviceProfile } from './profile'
-import { identity, inOrder, merge, providerId, type Version } from './versions'
+import { identity, merge, providerId, type Version } from './versions'
 
 const CLIENT = 'Cinder'
 const VERSION = __VERSION__
+/** Items asked for in one request, so that no address gets too long and no answer too large. */
+const BATCH = 40
+/** The part of a title that has to be played for it to count as watched. */
+const BEGUN = 0.1
 const CARD_FIELDS = 'BasicSyncInfo,ProductionYear,Overview,Genres,CommunityRating,OfficialRating,RunTimeTicks,PremiereDate,ProviderIds'
 
 export const deviceId = (() => {
@@ -72,6 +76,11 @@ export function createEmby(s: Session, onExpired: () => void): MediaServer {
   const items = (p: Promise<ItemPage>) => p.then((r) => r.Items)
   const titles = (p: Promise<ItemPage>) => items(p).then(merge)
   const U = `/Users/${s.userId}`
+  const inBatches = async <T>(all: T[], get: (some: T[]) => Promise<Item[]>) => {
+    const out: Item[] = []
+    for (let i = 0; i < all.length; i += BATCH) out.push(...await get(all.slice(i, i + BATCH)))
+    return out
+  }
 
   return {
     views: () => items(call(`${U}/Views`)),
@@ -83,13 +92,20 @@ export function createEmby(s: Session, onExpired: () => void): MediaServer {
     item: (id) => call(`${U}/Items/${id}`),
     seasons: (id) => items(call(`/Shows/${id}/Seasons${q({ UserId: s.userId })}`)),
     episodes: (id, seasonId) => items(call(`/Shows/${id}/Episodes${q({ UserId: s.userId, SeasonId: seasonId, Fields: CARD_FIELDS })}`)),
-    similar: (id) => titles(call(`/Items/${id}/Similar${q({ UserId: s.userId, Limit: 16, Fields: CARD_FIELDS })}`)),
-    byProviderIds: async (type, wanted) => {
-      const ids = wanted.flatMap((w) => [w.imdb && `imdb.${w.imdb}`, w.tmdb && `tmdb.${w.tmdb}`].filter(Boolean))
-      if (!ids.length) return []
-      const Fields = `${CARD_FIELDS},People,${type === 'Movie' ? 'MediaSources' : 'RecursiveItemCount'}`
-      return inOrder(wanted, await items(call(`${U}/Items${q({ AnyProviderIdEquals: ids.join(','), IncludeItemTypes: type, Recursive: true, Limit: 400, Fields })}`)))
+    similar: (id, limit = 16) => titles(call(`/Items/${id}/Similar${q({ UserId: s.userId, Limit: limit, Fields: CARD_FIELDS })}`)),
+    played: async (type) => {
+      const last = (await items(call(`${U}/Items${q({ IncludeItemTypes: type === 'Movie' ? 'Movie' : 'Episode', Recursive: true, SortBy: 'DatePlayed', SortOrder: 'Descending', Limit: type === 'Movie' ? 12 : 40, Fields: CARD_FIELDS })}`)))
+        .filter((i) => i.UserData?.Played || (i.UserData?.PlaybackPositionTicks ?? 0) > BEGUN * (i.RunTimeTicks ?? Infinity))
+      if (type === 'Movie') return merge(last)
+      const shows = [...new Set(last.flatMap((e) => e.SeriesId ?? []))].slice(0, 6)
+      const found = shows.length ? await items(call(`${U}/Items${q({ Ids: shows.join(','), Fields: CARD_FIELDS })}`)) : []
+      return merge(shows.flatMap((id) => found.find((i) => i.Id === id) ?? []))
     },
+    find: (type, wanted) => inBatches(wanted, (some) => {
+      const ids = some.flatMap((w) => [w.imdb && `imdb.${w.imdb}`, w.tmdb && `tmdb.${w.tmdb}`].filter(Boolean))
+      return items(call(`${U}/Items${q({ AnyProviderIdEquals: ids.join(','), IncludeItemTypes: type, Recursive: true, Limit: 400, Fields: 'ProviderIds,ProductionYear,PremiereDate,CommunityRating' })}`))
+    }),
+    details: (type, ids) => inBatches(ids, (some) => items(call(`${U}/Items${q({ Ids: some.join(','), Fields: `${CARD_FIELDS},People,${type === 'Movie' ? 'MediaSources' : 'RecursiveItemCount'}` })}`))),
     versions: async (item) => {
       const id = providerId(item)
       const found = id ? (await items(call(`${U}/Items${q({ AnyProviderIdEquals: id, IncludeItemTypes: item.Type, Recursive: true, Limit: 12, Fields: 'ProviderIds,MediaSources,ProductionYear' })}`))).filter((i) => identity(i) === identity(item)) : []

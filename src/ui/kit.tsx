@@ -1,6 +1,6 @@
 import { createContext, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack, useContext, type JSX } from 'solid-js'
 import type { Item } from '../api/types'
-import { focus, focusFirst, isBack, KEY, onKeys } from '../nav/focus'
+import { focus, focusFirst, isBack, KEY, move, onKeys } from '../nav/focus'
 import { t } from '../state/i18n'
 import { rating } from '../state/ratings'
 import * as art from './art'
@@ -43,6 +43,35 @@ export function Press(p: { class?: string; children: JSX.Element; onPress: () =>
         if (!held) p.onPress()
       }}
     >{p.children}</div>
+  )
+}
+
+/** A tab opens once focus rests on it, so passing over tabs loads nothing. */
+export const TAB_REST_MS = 140
+/** Tabs within a page. Ready says whether what the open tab shows is there to move into. */
+export function Tabs<T>(p: { class: string; items: T[]; label: (x: T) => string; selected: (x: T) => boolean; open: (x: T) => void; ready?: () => boolean; onFocusIn?: () => void }) {
+  let el!: HTMLDivElement, timer = 0, waiting: (() => void) | undefined, going = false
+  const ready = () => p.ready?.() ?? true
+  const settle = () => { clearTimeout(timer); waiting = undefined }
+  const rest = (x: T) => {
+    settle(); going = false
+    if (p.selected(x)) return
+    waiting = () => { settle(); p.open(x) }
+    timer = window.setTimeout(waiting, TAB_REST_MS)
+  }
+  onCleanup(settle)
+  // Down before the tab has opened means that tab, not what is still showing.
+  onCleanup(onKeys((e) => {
+    if (e.keyCode !== 40 || !el.contains(document.activeElement)) return
+    waiting?.()
+    going = !ready()
+    return going
+  }))
+  createEffect(() => { if (ready() && going) { going = false; queueMicrotask(() => { if (el.contains(document.activeElement)) move('down') }) } })
+  return (
+    <div class={p.class} ref={el} data-group="row" onFocusIn={() => p.onFocusIn?.()} onFocusOut={settle}>
+      <For each={p.items}>{(x) => <Press class="tab" selected={p.selected(x)} first={p.selected(x)} onFocus={() => rest(x)} onPress={() => { settle(); if (!p.selected(x)) p.open(x) }}>{p.label(x)}</Press>}</For>
+    </div>
   )
 }
 
