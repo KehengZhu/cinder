@@ -1,13 +1,16 @@
 import { batch, createEffect, createMemo, createResource, createSignal, For, Match, onCleanup, on, onMount, Show, Switch, type JSX } from 'solid-js'
 import type { Item } from './api/types'
 import { focusFirst, isBack, onKeys } from './nav/focus'
-import { BY_ADDED, FAVORITES, firstPage, lastPage } from './state/library'
+import { keep, recall, steady } from './state/cache'
+import { BY_ADDED, FAVORITES, firstPage, lastPage, playable, SORTS } from './state/library'
 import { homeRows, refreshHome } from './state/home'
 import { keyChanged, refreshBecause, refreshRows } from './state/recommend'
 import { exitApp } from './platform/webos'
 import { favoritesVersion, libraryVersion, pop, server, session, settings, stack, toastText } from './state/app'
 import { t } from './state/i18n'
-import { Icon, Press, Shown, TAB_REST_MS } from './ui/kit'
+import { prepareOrders } from './ui/ahead'
+import { Icon, Press, Shown, slide, TAB_REST_MS } from './ui/kit'
+import Category from './screens/Category'
 import Detail from './screens/Detail'
 import Home from './screens/Home'
 import Libraries from './screens/Libraries'
@@ -27,20 +30,21 @@ export function App() {
 }
 
 const MAX_LIBRARY_TABS = 4
-const SLIDE_PX = 40, SLIDE_MS = 200, PREPARE_MS = 2500, QUIET_MS = 1000
+const PREPARE_MS = 2500, QUIET_MS = 1000
 const VIDEO_LIBRARIES = new Set(['movies', 'tvshows', 'homevideos', 'boxsets', 'musicvideos'])
 
 function Shell() {
+  const known = recall<Item[]>('views')
   const [views] = createResource(async () => {
-    try { return (await server().views()).filter((v) => !v.CollectionType || VIDEO_LIBRARIES.has(v.CollectionType)) } catch { return [] as Item[] }
-  })
+    try { return keep('views', steady(known, await playable((await server().views()).filter((v) => !v.CollectionType || VIDEO_LIBRARIES.has(v.CollectionType))))) } catch { return known ?? [] }
+  }, known ? { initialValue: known } : {})
   const [tab, setTab] = createSignal('home')
   const [scrolled, setScrolled] = createSignal(false)
   // With a handful of libraries each is a tab. With more, movies and shows are pooled and the rest sit one step away.
-  const many = () => (views()?.length ?? 0) > MAX_LIBRARY_TABS
+  const many = createMemo(() => (views.latest?.length ?? 0) > MAX_LIBRARY_TABS)
   const pooled = createMemo<Item[]>(() => [{ Id: '', Name: t('movies'), Type: 'All', CollectionType: 'movies' }, { Id: '', Name: t('shows'), Type: 'All', CollectionType: 'tvshows' }])
-  const tabs = createMemo(() => many() ? [{ id: 'all-movies', view: pooled()[0], picks: true }, { id: 'all-shows', view: pooled()[1], picks: true }]
-    : (views() ?? []).map((v, _, l) => ({ id: v.Id, view: v, picks: l.filter((x) => x.CollectionType === v.CollectionType).length === 1 })))
+  const tabs = createMemo(() => many() ? [{ id: 'all-movies', view: pooled()[0], picks: 'all' as const }, { id: 'all-shows', view: pooled()[1], picks: 'all' as const }]
+    : (views.latest ?? []).map((v, _, l) => ({ id: v.Id, view: v, picks: l.filter((x) => x.CollectionType === v.CollectionType).length === 1 ? 'all' as const : 'own' as const })))
   const favorites = createMemo<Item>(() => ({ Id: '', Name: t('favorites'), Type: FAVORITES }))
   // Home, Libraries and the library tabs stay built and only hide, so switching between them builds, loads and lays out nothing.
   const [built, setBuilt] = createSignal<ReadonlySet<string>>(new Set())
@@ -56,8 +60,7 @@ function Shell() {
     if (id === tab()) return
     const side = order().indexOf(id) < order().indexOf(tab()) ? -1 : 1
     batch(() => { setScrolled(false); build(id); setTab(id) })
-    // The page is one layer that the TV's compositor moves alone: no layout and no painting.
-    page.animate([{ opacity: 0, transform: `translateX(${side * SLIDE_PX}px)` }, { opacity: 1, transform: 'none' }], { duration: SLIDE_MS, easing: 'cubic-bezier(.22,.8,.24,1)' })
+    slide(page, side)
   }
   const rest = (id: string) => {
     settle()
@@ -88,6 +91,9 @@ function Shell() {
     for (const { view } of tabs()) if (!lastPage(view, BY_ADDED)) await firstPage(view, BY_ADDED).catch(() => {})
     await refresh()
     for (const id of [...tabs().map((x) => x.id), ...(many() ? ['libraries'] : [])]) { await quiet(); if (gone) return; build(id) }
+    // The other orders of the big lists, and the favorites. When nothing has changed this asks next to nothing.
+    for (const { view, picks } of tabs()) if (picks === 'all') { await quiet(); if (gone) return; await prepareOrders(view, SORTS) }
+    await prepareOrders(favorites(), [BY_ADDED])
   }, PREPARE_MS)
   const refresh = () => refreshRows().then(refreshHome)
   if (!homeRows().length) void refreshHome()
@@ -126,11 +132,11 @@ function Shell() {
         <div class="page" ref={page}>
         <Pane id="home"><Home /></Pane>
         <For each={tabs()}>{(x) => <Show when={built().has(x.id)}><Pane id={x.id}><Library view={x.view} picks={x.picks} onScroll={(y) => setScrolled(y > 0)} /></Pane></Show>}</For>
-        <Show when={many() && built().has('libraries')}><Pane id="libraries"><Libraries views={views() ?? []} onScroll={(y) => setScrolled(y > 0)} /></Pane></Show>
+        <Show when={many() && built().has('libraries')}><Pane id="libraries"><Libraries views={views.latest ?? []} onScroll={(y) => setScrolled(y > 0)} /></Pane></Show>
+        <Show when={built().has('favorites')}><Pane id="favorites"><Library view={favorites()} onScroll={(y) => setScrolled(y > 0)} /></Pane></Show>
         <Switch>
           <Match when={tab() === 'search'}><Search onScroll={(y) => setScrolled(y > 0)} /></Match>
-          <Match when={tab() === 'settings'}><Settings /></Match>
-          <Match when={tab() === 'favorites'}><Library view={favorites()} onScroll={(y) => setScrolled(y > 0)} /></Match>
+          <Match when={tab() === 'settings'}><Settings onScroll={(y) => setScrolled(y > 0)} /></Match>
         </Switch>
         </div>
       </div>
@@ -138,7 +144,7 @@ function Shell() {
         const covered = () => i() < stack().length - 1
         return (
           <div class="screen over" classList={{ under: covered() }} data-scope inert={covered()}>
-            {s.name === 'detail' ? <Detail item={s.item} /> : s.name === 'library' ? <Library view={s.view} /> : <Player item={s.item} start={s.start} sourceId={s.sourceId} />}
+            {s.name === 'detail' ? <Detail item={s.item} /> : s.name === 'library' ? <Category view={s.view} among={s.among} /> : <Player item={s.item} start={s.start} sourceId={s.sourceId} />}
           </div>
         )
       }}</For>

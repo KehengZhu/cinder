@@ -14,6 +14,7 @@
 
 - **Made for the remote.** Every screen works with the arrow keys, OK and Back, and pages stay built, so switching between them is instant.
 - **Something for tonight.** Home continues what you were watching and picks what to watch next: For You Tonight with the reason for each title, Top 10 Today, what is new and good in your library, and titles by mood.
+- **Every library on its own.** Each one opens with what is popular, best rated and new in it, and you move from one library to the next without going back.
 - **More to browse.** Movies and TV Shows open with rows of recommendations: Trending Now, Because You Watched, popular titles by genre, new releases and the best rated. Every title is in your library. Move onto one to see its artwork, story, rating, quality and cast.
 - **Original quality.** Cinder plays the original file through the TV's own video pipeline and never asks the server to transcode.
 - **One entry per title.** Copies of a movie or show in several qualities appear once, with a version menu.

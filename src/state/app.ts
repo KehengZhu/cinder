@@ -54,8 +54,8 @@ export async function connect(host: string, user: string, password: string) {
 export const server = (): MediaServer => (client ??= createEmby(session()!, () => setSession(null)))
 
 // Screens above the tabs. Lower ones stay mounted so Back returns to exactly where the user was.
-export type Screen = { key: number; from: Element | null } & ({ name: 'detail'; item: Item } | { name: 'library'; view: Item } | { name: 'player'; item: Item; start: number; sourceId?: string })
-type NewScreen = { name: 'detail'; item: Item } | { name: 'library'; view: Item } | { name: 'player'; item: Item; start: number; sourceId?: string }
+export type Screen = { key: number; from: Element | null } & ({ name: 'detail'; item: Item } | { name: 'library'; view: Item; among: Item[] } | { name: 'player'; item: Item; start: number; sourceId?: string })
+type NewScreen = { name: 'detail'; item: Item } | { name: 'library'; view: Item; among: Item[] } | { name: 'player'; item: Item; start: number; sourceId?: string }
 const [stack, setStack] = createSignal<Screen[]>([])
 export { stack }
 let serial = 0

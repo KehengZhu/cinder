@@ -2,6 +2,25 @@
 
 Versions follow [Semantic Versioning](https://semver.org/).
 
+## 0.5.0 - 2026-12-31
+
+### Added
+
+- Each library opens with rows of its own titles: Popular Now, Must-See, new releases and By Genre. A row with too few titles is left out. All its titles follow, the popular ones first.
+- The names of all libraries stay at the top of the page. Rest on one to open it, without going back first. A button beside them leads back to Libraries.
+- Settings ends with About Cinder: the version, and a QR code that leads to this repository.
+
+### Changed
+
+- Switching between pages, libraries, sort orders and seasons no longer waits for the server. Lists are kept on the TV, also after the app is closed, and are read again only when the library has changed, something was watched, or a day has passed. What is next to the focus is fetched ahead.
+- Libraries with nothing to play, such as a page of notices, are hidden.
+- What is kept has a limit: 60 lists in memory and 150 on the TV, none older than a month. Signing out clears it.
+- Shorter Chinese wording for popular titles.
+
+### Fixed
+
+- Moving along the episodes of a season no longer loses the focus.
+
 ## 0.4.1 - 2026-12-31
 
 ### Changed

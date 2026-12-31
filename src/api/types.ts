@@ -48,6 +48,10 @@ export interface MediaServer {
   /** What was added last to any library, latest first, every copy and with little more than its ids. */
   added(type: 'Movie' | 'Series'): Promise<Item[]>
   library(q: LibraryQuery): Promise<ItemPage>
+  /** Titles with little more than their ids, dates, ratings and genres: for looking through a whole library. */
+  scan(q: LibraryQuery & { minRating?: number }): Promise<ItemPage>
+  /** These items, in this order. */
+  byIds(ids: string[]): Promise<Item[]>
   search(term: string): Promise<Item[]>
   item(id: string): Promise<Item>
   seasons(seriesId: string): Promise<Item[]>

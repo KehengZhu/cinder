@@ -8,7 +8,7 @@ import { identity, merge } from '../api/versions'
 import { server, session, settings } from './app'
 import { steady } from './cache'
 import { rating, ratingsIn, wellKnown } from './ratings'
-import { candidates, day, describe, ENOUGH, isFull, looking, onLists, pool, read, SHOWN, today, user, write } from './recommend'
+import { candidates, day, describe, ENOUGH, isFull, looking, placeOnLists, pool, read, SHOWN, today, user, write } from './recommend'
 
 const KEY = 'cinder.home', KINDS: ChartKind[] = ['Movie', 'Series']
 const SEEDS = 3, LIKED_SEEDS = 2, FEW = 5, WORTH = 7, PASSABLE = 6, RECENT = 2 * 365 * 86_400_000, ADDED_AGAIN = 6 * 3_600_000
@@ -42,8 +42,8 @@ async function shownAs(list: Item[], copies: Item[]): Promise<Item[]> {
 /** What was added lately in all libraries and many people know: what is new and good, or, with too little of that, whatever its age and rating. */
 async function added() {
   const all = (await Promise.all(KINDS.map((k) => server().added(k)))).flat().sort((a, b) => Date.parse(b.DateCreated ?? '') - Date.parse(a.DateCreated ?? ''))
-  const taken = new Set([...load()?.forYou ?? [], ...today()].map(identity)), listed = onLists()
-  const known = merge(all).filter((i) => !begun(i) && !taken.has(identity(i)) && (wellKnown(i) || listed(i)))
+  const taken = new Set([...load()?.forYou ?? [], ...today()].map(identity)), listed = placeOnLists()
+  const known = merge(all).filter((i) => !begun(i) && !taken.has(identity(i)) && (wellKnown(i) || listed(i) !== undefined))
   const good = known.filter((i) => { const age = Date.now() - Date.parse(i.PremiereDate ?? ''); return age >= 0 && age < RECENT && (rating(i) ?? 0) >= WORTH })
   const list = good.length >= ENOUGH ? good : known
   save({ added: list.length < ENOUGH ? [] : await shownAs(list.slice(0, SHOWN), all), newAt: Date.now() })

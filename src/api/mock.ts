@@ -40,7 +40,7 @@ const episode = (s: Item, season: number, e: number): Item => ({ ...make(hash(s.
 const sources = (i: Item): MediaSource[] => ['4K HDR', '1080p'].map((Name, k) => ({ Id: `${i.Id}-${k}`, Name, Container: 'mkv', RunTimeTicks: i.RunTimeTicks, MediaStreams: [{ Index: 0, Type: 'Video', Codec: 'hevc', Width: k ? 1920 : 3840, Height: k ? 1080 : 2160, VideoRange: k ? 'SDR' : 'HDR' }, { Index: 1, Type: 'Audio', Codec: 'eac3', Language: 'eng', DisplayTitle: 'English Dolby Digital+ 5.1' }, { Index: 2, Type: 'Audio', Codec: 'aac', Language: 'chi', Title: '国语', DisplayTitle: 'Chinese AAC stereo' }, { Index: 3, Type: 'Subtitle', Codec: 'srt', Language: 'eng', DisplayTitle: 'English', IsTextSubtitleStream: true }, { Index: 4, Type: 'Subtitle', Codec: 'srt', Language: 'chi', Title: '简体', DisplayTitle: 'Chinese Simplified', IsTextSubtitleStream: true }] }))
 const resume = [movies[2], episode(shows[1], 1, 4), movies[5], episode(shows[5], 2, 1), movies[10]].map((x, i) => ({ ...x, UserData: { PlaybackPositionTicks: (x.RunTimeTicks ?? 0) * (0.2 + i * 0.15), LastPlayedDate: new Date(Date.now() - i * 36 * 3_600_000).toISOString() } }))
 const favorites = new Set([shows[3], movies[5], movies[14], shows[9]].map((x) => x.Id))
-const many = ['国际电影', '华语电影', '欧美剧', '大陆剧', '港台剧', '亚洲剧', '日剧', '纪录片', '动漫', '综艺', '真人秀', '少儿', 'Netflix'].map((Name, n): Item => ({ Id: `lib-${n}`, Name, Type: 'CollectionFolder', CollectionType: n < 2 ? 'movies' : 'tvshows', ImageTags: { Primary: 'x' } }))
+const many = ['国际电影', '华语电影', '欧美剧', '大陆剧', '港台剧', '亚洲剧', '日剧', '纪录片', '动漫', '综艺', '真人秀', '少儿', 'Netflix'].map((Name, n): Item => ({ Id: `lib-${n}`, Name, Type: 'CollectionFolder', CollectionType: n < 2 ? 'movies' : n === 7 || n === 8 ? undefined : 'tvshows', ImageTags: { Primary: 'x' } }))
 const later = <V,>(v: V) => new Promise<V>((r) => setTimeout(() => r(v), 60))
 const find = (id: string): Item => {
   const m = id.match(/^(Series-\d+)-s(\d)e(\d)$/)
@@ -48,16 +48,24 @@ const find = (id: string): Item => {
   return { ...it, UserData: { ...(resume.find((r) => r.Id === id)?.UserData ?? it.UserData), IsFavorite: favorites.has(id) }, MediaSources: it.Type === 'Series' ? undefined : sources(it) }
 }
 
+/** What a library holds. Of many, each has other titles, and one has only a few. */
+const shelf = (l: { parentId?: string; types: string }) => {
+  const n = Number(l.parentId?.match(/^lib-(\d+)$/)?.[1] ?? NaN), all = l.types === 'Movie' ? movies : l.types === 'Series' ? shows : [...movies.slice(0, 40), ...shows]
+  return Number.isNaN(n) ? all : n === 9 ? all.slice(0, 4) : all.filter((_, i) => i % 3 !== n % 3)
+}
+
 export const mockServer: MediaServer = {
   views: () => later(new URLSearchParams(location.search).get('mock') === 'many' ? many : [{ Id: 'm', Name: 'Movies', Type: 'CollectionFolder', CollectionType: 'movies' }, { Id: 't', Name: 'TV Shows', Type: 'CollectionFolder', CollectionType: 'tvshows' }]),
   resume: () => later(resume), nextUp: (id) => later(id ? [episode(shows.find((s) => s.Id === id)!, 1, 3)] : [1, 3, 9, 14].map((n, i) => ({ ...episode(shows[n], 1, 3), UserData: { LastPlayedDate: new Date(Date.now() - (i + 1) * 40 * 3_600_000).toISOString() } }))),
   added: (type) => later((type === 'Movie' ? movies : shows).slice(0, 40).map((x, n) => ({ ...x, DateCreated: new Date(Date.now() - n * 7_200_000).toISOString() }))),
   library: (l) => {
-    const all = l.favorites ? [...shows, ...movies].filter((x) => favorites.has(x.Id)) : l.types === 'Movie' ? movies : shows
+    const all = l.favorites ? [...shows, ...movies].filter((x) => favorites.has(x.Id)) : shelf(l)
     const by = l.sortBy.split(',')[0], key = (x: Item) => (by === 'SortName' ? x.Name : by === 'PremiereDate' ? x.ProductionYear! : by === 'CommunityRating' ? x.CommunityRating! : 0)
     const sorted = [...all].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0) * (l.sortOrder === 'Descending' ? -1 : 1))
     return later({ Items: sorted.slice(l.start, l.start + l.limit), TotalRecordCount: all.length })
   },
+  scan: async (l) => { const r = shelf(l); return later({ Items: r.slice(l.start, l.start + l.limit), TotalRecordCount: r.length }) },
+  byIds: (ids) => later(ids.flatMap((id) => [...movies, ...shows].find((x) => x.Id === id) ?? [])),
   search: (s) => later([...movies.slice(0, 20), ...shows.slice(0, 20)].filter((x) => x.Name.toLowerCase().includes(s.toLowerCase()))),
   item: (id) => later(find(id)), seasons: (id) => later([1, 2].map((n) => ({ Id: `${id}-s${n}`, Name: `Season ${n}`, Type: 'Season', IndexNumber: n }))),
   episodes: (id, s) => later([1, 2, 3, 4, 5, 6, 7, 8].map((e) => episode(shows.find((x) => x.Id === id)!, s?.endsWith('2') ? 2 : 1, e))),

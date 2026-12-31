@@ -8,9 +8,12 @@ import { endSteadyMotion } from './platform/motion'
 import { lang, setLang } from './state/i18n'
 import { onLaunch } from './platform/webos'
 import { looksLikeKey } from './api/tmdb'
-import { connect, setSession, updateSettings, useServer } from './state/app'
+import { bring } from './state/cache'
+import { connect, session, setSession, updateSettings, useServer } from './state/app'
 import { useCharts } from './state/recommend'
 import { keepRatingsFresh, loadRatings } from './state/ratings'
+
+const RESTORE_MS = 400
 
 async function start() {
   if (import.meta.env.DEV && new URLSearchParams(location.search).has('mock')) {
@@ -19,6 +22,8 @@ async function start() {
     setSession({ server: '', token: '', userId: 'demo', userName: 'Demo', serverName: 'Demo Library' })
     useServer(mockServer)
   }
+  // Home and the tabs open with what they showed last.
+  if (session()) await Promise.race([bring(['views', 'resume', 'nextUp']), new Promise((r) => setTimeout(r, RESTORE_MS))])
   setLang(lang())
   startNavigation()
   void restoreHdr()

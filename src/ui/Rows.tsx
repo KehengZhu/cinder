@@ -2,6 +2,7 @@
 import { createEffect, createMemo, createSignal, For, on, Show } from 'solid-js'
 import type { Item } from '../api/types'
 import { push } from '../state/app'
+import { warm } from './ahead'
 import * as art from './art'
 import { ART_REST_MS, Backdrop, Credits, Facts, onLeft, settled, Shelf, Tabs, TEXT_REST_MS, Title } from './kit'
 
@@ -25,7 +26,11 @@ export function createRows(rows: () => Row[], waiting: () => boolean) {
   // The row in use, by name: a row that comes in above it must not move the focus. Rows are built just ahead of it.
   const [here, setHere] = createSignal<string>(), [reach, setReach] = createSignal(AHEAD)
   const place = () => Math.max(0, rows().findIndex((r) => r.key === here()))
-  const built = createMemo(() => rows().slice(0, Math.max(reach(), place() + AHEAD)).map((r) => r.key))
+  // The first row is drawn before the next is built, so the page shows sooner.
+  const [drawn, setDrawn] = createSignal(false)
+  const some = createMemo(() => rows().length > 0)
+  createEffect(() => { if (some() && !drawn()) requestAnimationFrame(() => setTimeout(() => setDrawn(true))) })
+  const built = createMemo(() => rows().slice(0, drawn() ? Math.max(reach(), place() + AHEAD) : 1).map((r) => r.key))
   const reset = () => { setPicked(undefined); setHere(undefined); setReach(AHEAD) }
 
   const One = (q: { name: string }) => {
@@ -47,7 +52,7 @@ export function createRows(rows: () => Row[], waiting: () => boolean) {
       <section class="rec" style={{ transform: `translateY(${Math.max(0, n()) * HEIGHT}px)` }} onFocusIn={() => { setHere(q.name); setReach((r) => Math.max(r, n() + 1 + AHEAD)) }}>
         <div class="head">
           <h2>{row()?.title}<Show when={why()}>{(x) => <span>{x()}</span>}</Show></h2>
-          <Show when={row()?.tabs}><Tabs class="sorts" items={tabs()} label={(x) => row()?.tabs?.find((y) => y.key === x)?.name ?? ''} selected={(x) => open() === x} open={(x) => { setTab(x); setPicked(items(x)[0]) }} onFocusIn={() => setPicked(items(open())[0])} /></Show>
+          <Show when={row()?.tabs}><Tabs class="sorts" items={tabs()} label={(x) => row()?.tabs?.find((y) => y.key === x)?.name ?? ''} selected={(x) => open() === x} open={(x) => { setTab(x); setPicked(items(x)[0]) }} onFocusIn={() => { setPicked(items(open())[0]); for (const x of row()?.tabs ?? []) warm(x.items.slice(0, WAITING)) }} /></Show>
         </div>
         <Show when={row()?.tabs} fallback={<Cards />}><Show when={open()} keyed>{(x) => <Cards tab={x} />}</Show></Show>
       </section>

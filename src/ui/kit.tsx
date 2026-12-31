@@ -47,10 +47,14 @@ export function Press(p: { class?: string; children: JSX.Element; onPress: () =>
   )
 }
 
+const SLIDE_PX = 40, SLIDE_MS = 200
+/** Brings in the page of another tab, from the side that tab is on. The page is one layer that the TV's compositor moves alone: no layout and no painting. */
+export const slide = (page: HTMLElement, side: 1 | -1) => page.animate([{ opacity: 0, transform: `translateX(${side * SLIDE_PX}px)` }, { opacity: 1, transform: 'none' }], { duration: SLIDE_MS, easing: 'cubic-bezier(.22,.8,.24,1)' })
+
 /** A tab opens once focus rests on it, so passing over tabs loads nothing. */
 export const TAB_REST_MS = 140
-/** Tabs within a page. Ready says whether what the open tab shows is there to move into. */
-export function Tabs<T>(p: { class: string; items: T[]; label: (x: T) => string; selected: (x: T) => boolean; open: (x: T) => void; ready?: () => boolean; onFocusIn?: () => void }) {
+/** Tabs within a page. Before is a button in front of them: it stays in place while the tabs slide. Ready says whether what the open tab shows is there to move into. */
+export function Tabs<T>(p: { class: string; before?: () => JSX.Element; items: T[]; label: (x: T) => string; selected: (x: T) => boolean; open: (x: T) => void; ready?: () => boolean; onFocusIn?: () => void }) {
   let el!: HTMLDivElement, timer = 0, waiting: (() => void) | undefined, going = false
   const ready = () => p.ready?.() ?? true
   const settle = () => { clearTimeout(timer); waiting = undefined }
@@ -69,20 +73,23 @@ export function Tabs<T>(p: { class: string; items: T[]; label: (x: T) => string;
     return going
   }))
   createEffect(() => { if (ready() && going) { going = false; queueMicrotask(() => { if (el.contains(document.activeElement)) move('down') }) } })
+  const All = () => <For each={p.items}>{(x) => <Press class="tab" selected={p.selected(x)} first={p.selected(x)} onFocus={() => rest(x)} onPress={() => { settle(); if (!p.selected(x)) p.open(x) }}>{p.label(x)}</Press>}</For>
   return (
     <div class={p.class} ref={el} data-group="row" onFocusIn={() => p.onFocusIn?.()} onFocusOut={settle}>
-      <For each={p.items}>{(x) => <Press class="tab" selected={p.selected(x)} first={p.selected(x)} onFocus={() => rest(x)} onPress={() => { settle(); if (!p.selected(x)) p.open(x) }}>{p.label(x)}</Press>}</For>
+      <Show when={p.before} fallback={<All />}>{p.before!()}<div class="window"><div class="run"><All /></div></div></Show>
     </div>
   )
 }
 
-/** An image that fades in once it is decoded, so nothing pops or paints half-loaded. */
+const AT_HAND_MS = 150
+/** An image that fades in once it is decoded, so nothing pops or paints half-loaded. One that was at hand shows at once. */
 export function Img(p: { src?: string; class?: string; alt?: string }) {
   const [ready, setReady] = createSignal(false)
+  let since = 0, quick = false
   // The same address again loads nothing again, so only another one starts over.
   const src = createMemo(() => p.src)
-  createEffect(() => { src(); setReady(false) })
-  return <Show when={src()}><img class={p.class} classList={{ ready: ready() }} src={src()} alt={p.alt ?? ''} decoding="async" draggable={false} onLoad={() => setReady(true)} /></Show>
+  createEffect(() => { src(); since = performance.now(); setReady(false) })
+  return <Show when={src()}><img class={p.class} classList={{ ready: ready(), quick: ready() && quick }} src={src()} alt={p.alt ?? ''} decoding="async" draggable={false} onLoad={() => { quick = performance.now() - since < AT_HAND_MS; setReady(true) }} /></Show>
 }
 
 export type CardKind = 'poster' | 'wide'
@@ -115,16 +122,18 @@ const RANK_W = 128
 
 /** A horizontal shelf. Only the cards near the focused one exist, so long shelves cost nothing extra. */
 export function Shelf(p: { title: string; items: Item[]; kind: CardKind; caption?: boolean; ranked?: boolean; note?: (i: Item) => string | undefined; start?: number; onPress: (i: Item) => void; onHold?: (i: Item) => void; onFocus?: (i: Item) => void }) {
+  // A list made on the spot would be another one, with other cards, every time it is looked at.
+  const items = createMemo(() => p.items)
   const [at, setAt] = createSignal(Math.max(0, p.start ?? 0))
   createEffect(() => setAt(Math.max(0, p.start ?? 0)))
   onLeft(() => setAt(Math.max(0, p.start ?? 0)))
   const c = () => CARD[p.kind], inset = () => (p.ranked ? RANK_W : 0), step = () => c().w + c().gap + inset()
   const fit = () => Math.floor(1760 / step())
-  const lead = () => Math.max(0, Math.min(at(), p.items.length - fit()))
+  const lead = () => Math.max(0, Math.min(at(), items().length - fit()))
   const from = () => Math.max(0, lead() - 2)
-  const shown = createMemo(() => p.items.slice(from(), lead() + fit() + 3))
+  const shown = createMemo(() => items().slice(from(), lead() + fit() + 3))
   return (
-    <Show when={p.items.length}>
+    <Show when={items().length}>
       <section class="shelf">
         <h2>{p.title}</h2>
         <div class="track" data-group="row" style={{ height: `${c().h + (p.caption ? 84 : 0)}px`, transform: `translateX(${-lead() * step()}px)` }}>
@@ -173,12 +182,13 @@ export function settled<T>(value: () => T | undefined, ms: number) {
 /**
  * Full-screen artwork that cross-fades. The TV composes this page in 4K, where every see-through
  * full-screen layer costs frames. So the shading is painted into the picture and each canvas is
- * opaque: at rest one layer is drawn, during a fade two.
+ * opaque: at rest one layer is drawn, during a fade two. A canvas holds nearly 4 MB, and many pages stay
+ * built, so the one behind is emptied after each fade. Only a page that can blur has the third.
  */
 export function Backdrop(p: { item?: Item; ambient?: boolean }) {
   const pics: HTMLCanvasElement[] = []
-  let soft!: HTMLCanvasElement, front = 0, shownKey = ''
-  const put = (c: HTMLCanvasElement, b: ImageBitmap) => (c.getContext('bitmaprenderer', { alpha: false }) as ImageBitmapRenderingContext).transferFromImageBitmap(b)
+  let soft: HTMLCanvasElement | undefined, front = 0, shownKey = ''
+  const put = (c: HTMLCanvasElement, b: ImageBitmap | null) => (c.getContext('bitmaprenderer', { alpha: false }) as ImageBitmapRenderingContext).transferFromImageBitmap(b)
   onMount(() => createEffect(() => {
     const it = p.item
     if (!it) return
@@ -188,15 +198,15 @@ export function Backdrop(p: { item?: Item; ambient?: boolean }) {
       shownKey = key
       front ^= 1
       const top = pics[front], under = pics[front ^ 1]
-      put(top, r.sharp); put(soft, r.soft)
+      put(top, r.sharp); if (soft) put(soft, r.soft); else r.soft.close()
       under.style.zIndex = '0'; top.style.zIndex = '1'
-      top.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, easing: 'ease-out' })
+      top.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, easing: 'ease-out' }).onfinish = () => { if (pics[front] !== under) put(under, null) }
     }))
   }))
   return (
     <div class="backdrop">
       <canvas width={W} height={H} ref={(c) => pics.push(c)} /><canvas width={W} height={H} ref={(c) => pics.push(c)} />
-      <canvas width={W} height={H} ref={soft} class="soft" classList={{ on: p.ambient }} />
+      <Show when={p.ambient !== undefined}><canvas width={W} height={H} ref={soft} class="soft" classList={{ on: p.ambient }} /></Show>
     </div>
   )
 }
@@ -255,7 +265,7 @@ export function Menu(p: { title: string; choices: Choice[]; onClose: () => void 
 
 const HEART = 'M12 20.2C5.6 15.9 3.2 12.6 3.2 9.2a4.7 4.7 0 0 1 8.8-2.3 4.7 4.7 0 0 1 8.8 2.3c0 3.4-2.4 6.7-8.8 11z'
 const PATHS = {
-  check: 'M4.5 12.5l5 5 10-11', star: 'M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.2 6.1L12 16.9 6.5 19.9l1.2-6.1L3.2 9.6l6.1-.8z', play: 'M7 4.5v15l13-7.5z', pause: 'M7 5h3.6v14H7zM13.4 5H17v14h-3.6z',
+  back: 'M14.5 5l-7 7 7 7', check: 'M4.5 12.5l5 5 10-11', star: 'M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.2 6.1L12 16.9 6.5 19.9l1.2-6.1L3.2 9.6l6.1-.8z', play: 'M7 4.5v15l13-7.5z', pause: 'M7 5h3.6v14H7zM13.4 5H17v14h-3.6z',
   plus: 'M12 5v14M5 12h14', heart: HEART, hearted: HEART, search: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.4 15.4L20.5 20.5', restart: 'M5 12a7 7 0 1 0 2.2-5.1M5 4.5v4.2h4.2',
   speed: 'M4.6 17a8.5 8.5 0 1 1 14.8 0M12 13.5l3.6-4.4', audio: 'M4 9.5v5h3.4L12 18.5v-13L7.4 9.5zM15.3 9a4.2 4.2 0 0 1 0 6M17.9 6.4a8 8 0 0 1 0 11.2', subtitles: 'M4 5.5h16v13H4zM7 11h5M14.5 11H17M7 14.8h2.5M12 14.8h5', next: 'M5.5 5v14l10-7zM18 5v14', layers: 'M12 4l8.5 4.5L12 13 3.5 8.5zM3.5 13L12 17.5 20.5 13',
 }

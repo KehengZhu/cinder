@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createResource, createSignal, For, on, Show } from 'solid-js'
+import { createEffect, createMemo, createResource, createSignal, For, on, Show, untrack } from 'solid-js'
 import type { Item, MediaSource } from '../api/types'
 import { range, remember, remembered, resolution, type Version } from '../api/versions'
 import { focusWhen } from '../App'
@@ -7,6 +7,7 @@ import { languages } from '../player/subtitles'
 import { streamsOf } from '../player/tracks'
 import { libraryVersion, push, server, toast, touchFavorites, touchLibrary } from '../state/app'
 import { t } from '../state/i18n'
+import { warm } from '../ui/ahead'
 import * as art from '../ui/art'
 import { Backdrop, Facts, Icon, Img, Menu, Press, Scroller, Shelf, Tabs, Title } from '../ui/kit'
 
@@ -62,9 +63,21 @@ export default function Detail(p: { item: Item }) {
     if (target.loading || !list?.length || list.some((s) => s.Id === season())) return
     setSeason((list.find((s) => s.Id === target.latest?.SeasonId) ?? list[0]).Id)
   })
-  const [episodes, er] = createResource(season, (id) => server().episodes(showId()!, id).catch(() => []))
+  // The seasons on either side are fetched as soon as one shows, so going through them never waits.
+  const inSeason = new Map<string, Promise<Item[]>>()
+  const episodesOf = (id: string) => {
+    let list = inSeason.get(id)
+    if (!list) { inSeason.set(id, list = server().episodes(showId()!, id)); list.catch(() => inSeason.delete(id)) }
+    return list
+  }
+  const [episodes, er] = createResource(season, (id) => episodesOf(id).catch(() => []))
+  createEffect(() => {
+    if (episodes.loading || !episodes.latest) return
+    const list = untrack(seasons) ?? [], at = list.findIndex((s) => s.Id === untrack(season))
+    for (const s of [list[at + 1], list[at - 1]]) if (s) episodesOf(s.Id).then((l) => warm(l.slice(0, 5), 'wide'), () => {})
+  })
   const [similar] = createResource(() => server().similar(baseId).catch(() => []))
-  createEffect(on(libraryVersion, () => { refetch(); if (showId()) tr.refetch(); if (season()) er.refetch() }, { defer: true }))
+  createEffect(on(libraryVersion, () => { inSeason.clear(); refetch(); if (showId()) tr.refetch(); if (season()) er.refetch() }, { defer: true }))
   focusWhen(() => (isShow ? showId() && !target.loading : true), () => el)
 
   const [deep, setDeep] = createSignal(false)

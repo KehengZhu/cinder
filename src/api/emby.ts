@@ -5,7 +5,7 @@ import { identity, merge, providerId, type Version } from './versions'
 const CLIENT = 'Cinder'
 const VERSION = __VERSION__
 /** Items asked for in one request, so that no address gets too long and no answer too large. */
-const BATCH = 40
+const BATCH = 40, AT_ONCE = 3
 /** The part of a title that has to be played for it to count as watched. */
 const BEGUN = 0.1
 const LIGHT_FIELDS = 'ProviderIds,ProductionYear,PremiereDate,CommunityRating'
@@ -78,9 +78,9 @@ export function createEmby(s: Session, onExpired: () => void): MediaServer {
   const titles = (p: Promise<ItemPage>) => items(p).then(merge)
   const U = `/Users/${s.userId}`
   const inBatches = async <T>(all: T[], get: (some: T[]) => Promise<Item[]>) => {
-    const out: Item[] = []
-    for (let i = 0; i < all.length; i += BATCH) out.push(...await get(all.slice(i, i + BATCH)))
-    return out
+    const out: Item[][] = [], starts = Array.from({ length: Math.ceil(all.length / BATCH) }, (_, n) => n)
+    await Promise.all(Array.from({ length: AT_ONCE }, async () => { for (let n; (n = starts.shift()) !== undefined;) out[n] = await get(all.slice(n * BATCH, (n + 1) * BATCH)) }))
+    return out.flat()
   }
 
   return {
@@ -96,6 +96,8 @@ export function createEmby(s: Session, onExpired: () => void): MediaServer {
     },
     added: (type) => items(call(`${U}/Items${q({ IncludeItemTypes: type, Recursive: true, SortBy: 'DateCreated,SortName', SortOrder: 'Descending', Limit: 300, Fields: `${LIGHT_FIELDS},DateCreated` })}`)),
     library: (l: LibraryQuery) => call(`${U}/Items${q({ ParentId: l.parentId, Filters: l.favorites ? 'IsFavorite' : undefined, IncludeItemTypes: l.types, Recursive: true, StartIndex: l.start, Limit: l.limit, SortBy: l.sortBy, SortOrder: l.sortOrder, Fields: CARD_FIELDS })}`),
+    scan: (l) => call(`${U}/Items${q({ ParentId: l.parentId, IncludeItemTypes: l.types, Recursive: true, StartIndex: l.start, Limit: l.limit, SortBy: l.sortBy, SortOrder: l.sortOrder, MinCommunityRating: l.minRating, EnableImages: false, Fields: `${LIGHT_FIELDS},Genres` })}`),
+    byIds: async (ids) => { const by = new Map((await inBatches(ids, (some) => items(call(`${U}/Items${q({ Ids: some.join(','), Fields: CARD_FIELDS })}`)))).map((i) => [i.Id, i])); return ids.flatMap((id) => by.get(id) ?? []) },
     search: (term) => titles(call(`${U}/Items${q({ SearchTerm: term, IncludeItemTypes: 'Movie,Series,Episode', Recursive: true, Limit: 40, Fields: CARD_FIELDS })}`)),
     item: (id) => call(`${U}/Items/${id}`),
     seasons: (id) => items(call(`/Shows/${id}/Seasons${q({ UserId: s.userId })}`)),
