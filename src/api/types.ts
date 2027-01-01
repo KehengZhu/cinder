@@ -39,6 +39,9 @@ export interface ItemPage { Items: Item[]; TotalRecordCount: number }
 export interface LibraryQuery { parentId?: string; favorites?: boolean; types: string; start: number; limit: number; sortBy: string; sortOrder: 'Ascending' | 'Descending' }
 export interface PlaybackReport { itemId: string; sourceId: string; playSessionId: string; positionTicks: number; paused: boolean; rate: number; audioIndex?: number; subtitleIndex?: number }
 
+/** A subtitle found online. Exact is one made for this very file. */
+export interface FoundSubtitle { id: string; name: string; language: 'both' | 'simplified' | 'traditional' | 'zh' | 'en'; downloads: number; trusted?: boolean; impaired?: boolean; exact?: boolean }
+
 /** What the screens need from a media server. Emby implements it now; Jellyfin can later. */
 export interface MediaServer {
   views(): Promise<Item[]>
@@ -70,6 +73,10 @@ export interface MediaServer {
   playback(id: string): Promise<{ sources: MediaSource[]; playSessionId: string }>
   streamUrl(itemId: string, source: MediaSource, playSessionId: string): string
   subtitleUrl(itemId: string, sourceId: string, index: number): string
+  /** Has the server look for subtitles of this file online. */
+  findSubtitles(itemId: string, sourceId: string, language: 'zh' | 'en'): Promise<FoundSubtitle[]>
+  /** Has the server get one of these, and answers with its index among the file's tracks. */
+  saveSubtitle(itemId: string, sourceId: string, id: string): Promise<number>
   report(kind: 'start' | 'progress' | 'stop', r: PlaybackReport): Promise<void>
   image(id: string, kind: 'Primary' | 'Backdrop' | 'Logo' | 'Thumb', tag: string, width: number): string
 }

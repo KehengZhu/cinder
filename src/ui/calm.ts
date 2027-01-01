@@ -37,6 +37,27 @@ export function whenCalm(job: () => void, after = 0): () => void {
   return () => { jobs.delete(mine) }
 }
 export const calm = (after?: number) => new Promise<void>((done) => { whenCalm(done, after) })
+
+/** Pictures shown in one frame. Each is sent to the graphics chip as it first shows, which is busy drawing what moves. */
+const PICTURES = 3
+let sliding = 0, drawing = false
+const pictures = new Set<() => void>()
+/** Says that a page slides in. Pictures that arrive meanwhile wait for its end. */
+export const slides = (ms: number) => { sliding = performance.now() + ms; moving(ms) }
+function draw() {
+  const left = sliding - performance.now()
+  if (left > 0) { setTimeout(draw, left); return }
+  let n = 0
+  for (const show of pictures) { if (n++ === PICTURES) break; pictures.delete(show); show() }
+  if (pictures.size) requestAnimationFrame(draw); else drawing = false
+}
+/** Shows a picture that is ready, a few in each frame. The returned function drops it. */
+export function reveal(show: () => void): () => void {
+  pictures.add(show)
+  if (!drawing) { drawing = true; draw() }
+  return () => { pictures.delete(show) }
+}
+
 /** How long nothing moves before something big is made ready, such as a whole page. */
 export const LONG_MS = 700
 

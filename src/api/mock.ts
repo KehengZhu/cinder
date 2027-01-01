@@ -1,5 +1,6 @@
 // A made-up library for working on the interface without a server: open the dev server with ?mock, or with ?mock=many for one with many libraries.
 import { type ChartKind, type ChartSource, GENRES, type Lists } from './charts'
+import { HttpError } from './emby'
 import type { Item, MediaServer, MediaSource } from './types'
 
 const T = 600_000_000
@@ -75,6 +76,8 @@ export const mockServer: MediaServer = {
   details: (type, ids) => later((type === 'Movie' ? movies.map((m) => ({ ...m, MediaSources: sources(m) })) : shows.map((s) => ({ ...s, RecursiveItemCount: 16 }))).filter((x) => ids.includes(x.Id))),
   setFavorite: async (id, on) => { if (on) favorites.add(id); else favorites.delete(id) }, setPlayed: async () => {}, playback: (id) => later({ sources: sources(find(id)), playSessionId: 'x' }),
   streamUrl: () => new URLSearchParams(location.search).get('video') ?? '', subtitleUrl: (_i, _s, n) => 'data:text/vtt,' + encodeURIComponent(`WEBVTT\n\n00:00:01.000 --> 00:00:09.000\n${n === 4 ? '她说那张地图从来没有画完。' : 'She said the map\nwas never finished.'}\n\n00:00:10.000 --> 00:10:00.000\n${n === 4 ? '我们得一直往北走。' : 'We have to keep going north.'}`), report: async () => {},
+  saveSubtitle: async (_i, _s, id) => { if (new URLSearchParams(location.search).has('nosubs')) throw new HttpError(403, 'subtitles'); return later(id.startsWith('en') ? 5 : 4) },
+  findSubtitles: (_i, _s, l) => later(['WEB-DL-Ember', 'BluRay-Harbor', 'HDTV-Salt'].map((x, n) => ({ id: `${l}-${n}`, name: `The.Long.Meridian.1080p.${x}`, language: l === 'en' ? 'en' : (['simplified', 'both', 'traditional'] as const)[n], downloads: 42_000 >> (n * 3), impaired: n === 2 }))),
   // Backdrops are fetched by a worker made from a blob, which needs the whole address.
   image: (id, kind) => new URL(art[`./mock-art/${String(Number(id.match(/\d+/)![0]) % names.length).padStart(2, '0')}-${kind === 'Primary' && !/e\d$/.test(id) ? 'poster' : 'wide'}.jpg`], location.href).href,
 }

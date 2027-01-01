@@ -2,6 +2,21 @@
 
 Versions follow [Semantic Versioning](https://semver.org/).
 
+## 0.8.0 - 2027-01-01
+
+### Added
+
+- Find Subtitles Online, in the player's subtitle menu once you enter an OpenSubtitles API key in Settings: Chinese and English only, the best of each first, and more on request. Subtitles that were machine-translated, are for another episode or come in parts are left out, and one that ends long before the film gives way to the next. Chinese and English from different places are shown together. What you choose is used again the next time you play the file.
+
+### Changed
+
+- Smoother tabs. A page that is not ready slides in as gray shapes. Its titles and text follow once nothing moves, and the picture behind it comes last. Before, all of that happened during the slide.
+- Genres in By Genre switch at once: the rows beside the open one are ready before you get there.
+- The next library in the direction you are going is made ready sooner.
+- Holding Left or Right in the player moves the bar in every frame and speeds up smoothly the longer you hold, up to a speed that suits the length of the film. Before, it moved in steps, a few times a second. A tap is still 10 seconds.
+- The player's controls are drawn before you first ask for them, so the first press of Up no longer stutters. Its buttons and menus have less to draw as well.
+- Subtitles in the player have a slightly lighter shadow, which the TV draws faster.
+
 ## 0.7.0 - 2026-12-31
 
 ### Added

@@ -1,4 +1,4 @@
-import type { Item, ItemPage, LibraryQuery, MediaServer, MediaSource, PlaybackReport, Session } from './types'
+import type { FoundSubtitle, Item, ItemPage, LibraryQuery, MediaServer, MediaSource, PlaybackReport, Session } from './types'
 import { deviceProfile } from './profile'
 import { identity, merge, providerId, type Version } from './versions'
 
@@ -8,6 +8,17 @@ const VERSION = __VERSION__
 const BATCH = 40, AT_ONCE = 3
 /** The part of a title that has to be played for it to count as watched. */
 const BEGUN = 0.1
+/** How long a server may take to get a subtitle, and how often it is asked whether a new one is there. */
+const SAVE_TRIES = 10, SAVE_MS = 1500, SUBTITLE_MS = 40_000
+interface RemoteSubtitle { Id: string; Name?: string; Format?: string; Language?: string; ThreeLetterISOLanguageName?: string; DownloadCount?: number; IsHashMatch?: boolean; IsForced?: boolean; IsHearingImpaired?: boolean; Comment?: string }
+/** Which Chinese it is stands in the language, or only in the name. */
+function languageOf(r: RemoteSubtitle): FoundSubtitle['language'] {
+  const l = (r.Language ?? r.ThreeLetterISOLanguageName ?? '').toLowerCase(), s = `${r.Name ?? ''} ${r.Comment ?? ''}`
+  if (/^en/.test(l)) return 'en'
+  if (/^ze$/.test(l) || /双语|雙語|简英|簡英|中英|\b(chs|sc)\s*[&+_.-]\s*eng?\b/i.test(s)) return 'both'
+  if (/^(zh-(tw|hk)|cht|zht)/.test(l) || /繁|\b(cht|big5)\b/i.test(s)) return 'traditional'
+  return /^(zh-cn|chs)/.test(l) || /简|簡|\bchs\b/i.test(s) ? 'simplified' : 'zh'
+}
 const LIGHT_FIELDS = 'ProviderIds,ProductionYear,PremiereDate,CommunityRating'
 const CARD_FIELDS = 'BasicSyncInfo,ProductionYear,Overview,Genres,CommunityRating,OfficialRating,RunTimeTicks,PremiereDate,ProviderIds'
 
@@ -72,6 +83,8 @@ export function createEmby(s: Session, onExpired: () => void): MediaServer {
       throw e
     }
   }
+  /** For what a server may forbid this user. It can answer that as it answers a sign-in that ran out, which must not sign them out. */
+  const allowed = <T>(path: string, method = 'GET') => request<T>(s.server, path, { method, token: s.token, timeout: SUBTITLE_MS })
   const q = (o: Record<string, string | number | boolean | undefined>) =>
     '?' + Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&')
   const items = (p: Promise<ItemPage>) => p.then((r) => r.Items)
@@ -136,6 +149,26 @@ export function createEmby(s: Session, onExpired: () => void): MediaServer {
     // The server never transcodes, so the original file is always what plays.
     streamUrl: (itemId, src, playSessionId) => `${s.server}/emby/Videos/${itemId}/stream${q({ Static: true, MediaSourceId: src.Id, DeviceId: deviceId, PlaySessionId: playSessionId, api_key: s.token })}`,
     subtitleUrl: (itemId, sourceId, index) => `${s.server}/emby/Videos/${itemId}/${sourceId}/Subtitles/${index}/Stream.vtt${q({ api_key: s.token })}`,
+    findSubtitles: async (itemId, sourceId, language) => {
+      const ask = (code: string) => allowed<RemoteSubtitle[]>(`/Items/${itemId}/RemoteSearch/Subtitles/${code}${q({ MediaSourceId: sourceId })}`)
+      let found: RemoteSubtitle[] = []
+      // Which code for Chinese a provider knows differs.
+      for (const code of language === 'en' ? ['en'] : ['zh-CN', 'zh']) if ((found = await ask(code) ?? []).length) break
+      return found.filter((r) => !r.IsForced && !/pgs|sup|sub$|idx/i.test(r.Format ?? '')).map((r) => ({ id: r.Id, name: r.Name ?? '', language: languageOf(r), downloads: r.DownloadCount ?? 0, impaired: r.IsHearingImpaired, exact: r.IsHashMatch }))
+    },
+    saveSubtitle: async (itemId, sourceId, id) => {
+      const tracks = async () => ((await call<Item>(`${U}/Items/${itemId}`)).MediaSources?.find((x) => x.Id === sourceId)?.MediaStreams ?? []).filter((x) => x.Type === 'Subtitle' && x.IsExternal).map((x) => x.Index)
+      const had = await tracks()
+      const r = await allowed<{ NewIndex?: number } | undefined>(`/Items/${itemId}/RemoteSearch/Subtitles/${encodeURIComponent(id)}${q({ MediaSourceId: sourceId })}`, 'POST')
+      if (r?.NewIndex !== undefined && r.NewIndex >= 0) return r.NewIndex
+      // Older servers don't say. A new one shows up among the tracks after a while.
+      for (let n = 0; n < SAVE_TRIES; n++) {
+        await new Promise((done) => setTimeout(done, SAVE_MS))
+        const now = (await tracks()).filter((x) => !had.includes(x))
+        if (now.length) return now.at(-1)!
+      }
+      throw new Error('The new subtitle did not show up')
+    },
     report: (kind, r: PlaybackReport) => call(`/Sessions/Playing${kind === 'start' ? '' : kind === 'progress' ? '/Progress' : '/Stopped'}`, 'POST', {
       ItemId: r.itemId, MediaSourceId: r.sourceId, PlaySessionId: r.playSessionId, PositionTicks: Math.round(r.positionTicks),
       IsPaused: r.paused, PlaybackRate: r.rate, AudioStreamIndex: r.audioIndex, SubtitleStreamIndex: r.subtitleIndex, PlayMethod: 'DirectStream', CanSeek: true,

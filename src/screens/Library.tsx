@@ -117,6 +117,7 @@ export default function Library(p: { view: Item; picks?: 'all' | 'own'; onReady?
   const ready = createMemo(() => (!own || !!shelves()) && !!((own && recs().length) || items().length || failed() || total() === 0))
   focusWhen(ready, () => el)
   createEffect(() => p.onReady?.(ready()))
+  onCleanup(() => p.onReady?.(false))
   if (own) void openShelves(p.view)
 
   /** Whether focus is so near the end that more is needed. */

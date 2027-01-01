@@ -9,14 +9,14 @@
 .player .cover img.ready { opacity: .32; }
 .player.shown .cover { opacity: 0; }
 
-.player .fade { position: absolute; left: 0; right: 0; bottom: 0; height: 520px; pointer-events: none; opacity: 0; transition: opacity 320ms var(--ease); will-change: opacity;
-  background: linear-gradient(to top, rgba(0, 0, 0, .82), rgba(0, 0, 0, .6) 30%, rgba(0, 0, 0, .24) 65%, transparent); }
+.player .fade { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 520px; pointer-events: none; opacity: 0; transition: opacity 320ms var(--ease); will-change: opacity; }
 .player.full .fade { opacity: 1; }
 .player.peek .fade { opacity: .7; }
 
 /* Subtitles rise clear of the controls. */
-.player .lines { position: absolute; left: 160px; right: 160px; bottom: 76px; text-align: center; pointer-events: none; transition: transform 320ms var(--ease); }
-.player .lines p { margin: 0; font-size: 46px; line-height: 1.3; font-weight: 600; color: #f4f4f4; text-shadow: 0 0 3px #000, 0 2px 4px rgba(0, 0, 0, .9), 0 0 18px rgba(0, 0, 0, .55); }
+.player .lines { position: absolute; left: 160px; right: 160px; bottom: 76px; text-align: center; pointer-events: none; transition: transform 320ms var(--ease); will-change: transform; }
+/* No wide shadow: the TV takes long to blur it, for each new line. */
+.player .lines p { margin: 0; font-size: 46px; line-height: 1.3; font-weight: 600; color: #f4f4f4; text-shadow: 0 0 3px #000, 0 2px 4px rgba(0, 0, 0, .9); }
 .player .lines p.small { font-size: 32px; line-height: 1.35; font-weight: 550; }
 /* Holds the English line's place while it is empty, so the Chinese above it never jumps. */
 .player .lines.two { padding-bottom: 43px; }
@@ -38,13 +38,14 @@
 .player .name p { margin: 8px 0 0; font-size: 28px; line-height: 1.3; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .player .buttons { display: flex; gap: 14px; flex: none; }
-.player .disc { position: relative; width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; background: var(--fill); color: var(--text); transition: transform 260ms var(--ease); }
-.player .disc::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: #fff; opacity: 0; transform: scale(.8); transition: opacity 180ms var(--ease), transform 260ms var(--ease); }
+.player .disc { position: relative; width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; background: var(--fill); color: var(--text); }
+/* The circle and the label of a button stay layers, drawn beforehand: too faint to see, as the TV does not draw what has no opacity at all. */
+.player .disc::before { content: ''; position: absolute; inset: -2px; border-radius: 50%; background: #fff; opacity: .001; will-change: transform, opacity; transform: scale(.8); transition: opacity 180ms var(--ease), transform 260ms var(--ease); }
 .player .disc .icon { position: relative; width: 38px; height: 38px; }
 .player .disc b { position: relative; font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
-.player .disc em { position: absolute; right: 50%; bottom: 92px; transform: translate(50%, 6px); font-style: normal; font-size: 24px; font-weight: 500; white-space: nowrap; opacity: 0; transition: opacity 180ms var(--ease), transform 260ms var(--ease); }
+.player .disc em { position: absolute; right: 50%; bottom: 92px; transform: translate(50%, 6px); font-style: normal; font-size: 24px; font-weight: 500; white-space: nowrap; opacity: .001; will-change: transform, opacity; transition: opacity 180ms var(--ease), transform 260ms var(--ease); }
 .player .disc:last-child em { right: 0; transform: translate(0, 6px); }
-.player .disc:focus { color: #0b0b0d; transform: scale(1.06); }
+.player .disc:focus { color: #0b0b0d; }
 .player .disc:focus::before { opacity: 1; transform: none; }
 .player .disc:focus em { color: var(--text); opacity: 1; transform: translate(50%, 0); }
 .player .disc:last-child:focus em { transform: none; }
@@ -52,12 +53,14 @@
 .player .time { opacity: 0; transition: opacity 260ms var(--ease); will-change: opacity; }
 .player.full .time, .player.peek .time { opacity: 1; }
 .player .scrub { position: relative; height: 28px; }
-.player .rail { position: absolute; left: 0; right: 0; top: 8px; height: 12px; border-radius: 6px; overflow: hidden; background: rgba(255, 255, 255, .28); transform: scaleY(.5); transition: transform 240ms var(--ease); }
-.player .rail i { position: absolute; inset: 0; background: #fff; transform-origin: 0 50%; }
-.player .scrub:focus .rail, .player.peek .rail { transform: none; }
-.player .head-at { position: absolute; left: 0; top: 14px; width: 0; height: 0; }
-.player .knob { position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; border-radius: 50%; background: #fff; opacity: 0; transform: scale(.4); transition: opacity 180ms var(--ease), transform 240ms var(--ease); }
-.player .scrub:focus .knob, .player.peek .knob { opacity: 1; transform: none; }
+.player .rail { position: absolute; left: 0; right: 0; top: 8px; height: 12px; border-radius: 6px; overflow: hidden; background: rgba(255, 255, 255, .28); transform: scaleY(.5); }
+/* The bar, its knob and the time over it are layers, which the TV moves without painting them again. Stretching the bar would paint it in every frame. */
+.player .rail i { position: absolute; inset: 0; background: #fff; transform: translateX(-100%); will-change: transform; }
+/* Thick already while hidden, so that nothing in the bar changes as it appears. */
+.player .scrub:focus .rail, .player:not(.full) .rail { transform: none; }
+.player .head-at { position: absolute; left: 0; top: 14px; width: 0; height: 0; will-change: transform; }
+.player .knob { position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; border-radius: 50%; background: #fff; opacity: 0; }
+.player .scrub:focus .knob, .player:not(.full) .knob { opacity: 1; }
 .player .when { position: absolute; left: -100px; bottom: 30px; width: 200px; text-align: center; font-size: 34px; font-weight: 700; font-variant-numeric: tabular-nums; opacity: 0; text-shadow: 0 1px 10px rgba(0, 0, 0, .7); transition: opacity 160ms var(--ease); }
 .player .when.on { opacity: 1; }
 /* With the title and buttons up, the time under the bar already follows the seek. */
@@ -90,6 +93,9 @@
 .player .problem h1 { margin: 0; font-size: 64px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em; }
 .player .problem p { margin: 20px 0 44px; max-width: 1100px; font-size: 32px; line-height: 1.45; color: var(--text-2); }
 .player .answers { display: flex; gap: 20px; }
+
+/* Drawn for the first time where nobody sees it, see Player.tsx. */
+.player.glimpse:not(.full):not(.peek) :is(.fade, .head, .time) { opacity: .001; transition: none; }
 
 /* Subtitles stay above the gradient at full white. */
 .player .lines, .player .waiting { z-index: 2; }

@@ -3,12 +3,12 @@ import type { Item } from '../api/types'
 import { pop } from '../state/app'
 import { t } from '../state/i18n'
 import { prepareLibrary } from '../ui/ahead'
-import { calm, LONG_MS } from '../ui/calm'
+import { calm, whenCalm } from '../ui/calm'
 import { Icon, Press, slide, Tabs } from '../ui/kit'
 import { Pane } from '../ui/Pane'
 import Library from './Library'
 
-const STAY = 4, NEXT_MS = 500
+const STAY = 4, NEXT_MS = 200, NEXT_CALM_MS = 120
 
 /** One of many libraries, with the others beside it: resting on a name opens that library. */
 export default function Category(p: { view: Item; among: Item[]; top: boolean }) {
@@ -16,7 +16,8 @@ export default function Category(p: { view: Item; among: Item[]; top: boolean })
   const [view, setView] = createSignal(p.view)
   // The last few stay built and only hide, so going back to one is only a switch.
   const [built, setBuilt] = createSignal([p.view])
-  let recent = [p.view]
+  let recent = [p.view], drop: (() => void) | undefined, going: 1 | -1 = 1
+  onCleanup(() => drop?.())
   /** What stays when another one is built. Of a full set, the one not used for longest goes, but none of these. */
   const keepFor = (l: Item[], ...wanted: (Item | undefined)[]) => {
     if (l.length < STAY) return l
@@ -39,18 +40,21 @@ export default function Category(p: { view: Item; among: Item[]; top: boolean })
     batch(() => {
       setScrolled(false); setView(v)
       recent = [v, ...recent.filter((o) => o !== v)]
-      setBuilt((l) => (l.includes(v) ? l : [...keepFor(l, v), v]))
+      setBuilt((l) => (l.includes(v) ? l : [...l, v]))
     })
     slide(page, side)
+    // Taking a page apart costs time too.
+    drop?.(); drop = whenCalm(() => setBuilt((l) => { while (l.length > STAY) l = keepFor(l, v); return l }))
+    going = side
   }
-  // The next ones over are likely to follow.
+  // The next ones over are likely to follow, first the one in the direction taken last.
   createEffect(on(view, (v) => {
     const at = p.among.indexOf(v), timer = setTimeout(async () => {
-      const beside = [p.among[at + 1], p.among[at - 1]]
+      const beside = [p.among[at + going], p.among[at - going]]
       for (const o of beside) {
         if (!o || view() !== v || !p.top) continue
         await prepareLibrary(o)
-        await calm(LONG_MS)
+        await calm(NEXT_CALM_MS)
         if (view() === v && p.top) setBuilt((l) => (l.includes(o) ? l : [...keepFor(l, v, ...beside), o]))
       }
     }, NEXT_MS)
@@ -63,7 +67,7 @@ export default function Category(p: { view: Item; among: Item[]; top: boolean })
       </nav>
       <div class="page" ref={page}>
         <For each={begun() ? built() : []}>{(v) => (
-          <Pane shown={view() === v} top={p.top}>
+          <Pane now={v === p.view} shown={view() === v} top={p.top}>
             <Library view={v} picks="own" onReady={(is) => tell(v, is)} onScroll={(y) => { if (view() === v) setScrolled(y > 0) }} />
           </Pane>
         )}</For>

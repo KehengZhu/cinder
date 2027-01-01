@@ -13,15 +13,25 @@ const english = (s: MediaStream) => !chinese(s) && (/^en/.test(trackKey(s)) || /
 
 export interface Pair { main: MediaStream; second?: MediaStream }
 
+/** The plainest full English text. */
+export function englishOf(streams: MediaStream[]): MediaStream | undefined {
+  const en = streams.filter((s) => isText(s) && english(s) && !s.IsForced && !/comment|评论|評論/i.test(name(s)))
+  return en.find((s) => !/sdh|\bcc\b|hearing/i.test(name(s))) ?? en[0]
+}
+
+/** Chinese text, Simplified if there is any. */
+export function chineseOf(streams: MediaStream[]): MediaStream | undefined {
+  const zh = streams.filter((s) => isText(s) && chinese(s) && !s.IsForced)
+  return zh.find((s) => trackKey(s) === 'simplified') ?? zh.find((s) => trackKey(s) !== 'traditional') ?? zh[0]
+}
+
 /** Chinese over English, when the file has both as text. One track that already holds both counts. */
 export function findPair(streams: MediaStream[]): Pair | undefined {
   const text = streams.filter(isText)
-  const zh = text.filter((s) => chinese(s) && !s.IsForced)
   const both = text.find((s) => TWO_IN_ONE.test(name(s)))
   if (both) return { main: both }
-  const main = zh.find((s) => trackKey(s) === 'simplified') ?? zh.find((s) => trackKey(s) !== 'traditional') ?? zh[0]
-  const en = text.filter((s) => english(s) && !s.IsForced && !/comment|评论|評論/i.test(name(s)))
-  const second = en.find((s) => !/sdh|\bcc\b|hearing/i.test(name(s))) ?? en[0]
+  const main = chineseOf(streams)
+  const second = englishOf(streams)
   return main && second ? { main, second } : undefined
 }
 
@@ -96,29 +106,33 @@ async function store(key: string, cues: Cue[]) {
   }
 }
 
-/** Cues of one track. Asking again joins the request already under way. */
-export function loadCues(key: string, url: string): Promise<Cue[]> {
+/** Reads cues from an address of the server. */
+export async function readCues(url: string): Promise<Cue[]> {
+  for (let tries = 0; ; tries++) {
+    try {
+      const res = await fetch(url)
+      if (res.ok) return parseVtt(await res.text())
+      // A proxy in front of the server may give up on a slow extraction that still finishes behind it.
+      if (res.status < 500 || tries >= 4) throw new Error(`HTTP ${res.status}`)
+    } catch (e) { if (tries >= 4 || /HTTP 4/.test(String(e))) throw e }
+    await new Promise((r) => setTimeout(r, 3000 * (tries + 1)))
+  }
+}
+
+/** Cues of one track, from the TV if it has them. Asking again joins the request already under way. */
+export function getCues(key: string, get: () => Promise<Cue[]>): Promise<Cue[]> {
   const had = loading.get(key)
   if (had) return had
   const job = (async () => {
     const kept = await stored(key)
     if (kept?.length) return kept
-    for (let tries = 0; ; tries++) {
-      try {
-        const res = await fetch(url)
-        if (res.ok) {
-          const cues = parseVtt(await res.text())
-          if (cues.length) void store(key, cues)
-          return cues
-        }
-        // A proxy in front of the server may give up on a slow extraction that still finishes behind it.
-        if (res.status < 500 || tries >= 4) throw new Error(`HTTP ${res.status}`)
-      } catch (e) { if (tries >= 4 || /HTTP 4/.test(String(e))) throw e }
-      await new Promise((r) => setTimeout(r, 3000 * (tries + 1)))
-    }
+    const cues = await get()
+    if (cues.length) void store(key, cues)
+    return cues
   })()
   loading.set(key, job)
   job.then((c) => { if (!c.length) loading.delete(key) }, () => loading.delete(key))
   if (loading.size > 12) loading.delete(loading.keys().next().value!)
   return job
 }
+export const loadCues = (key: string, url: string) => getCues(key, () => readCues(url))

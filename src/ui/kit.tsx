@@ -6,7 +6,7 @@ import { t } from '../state/i18n'
 import { rating } from '../state/ratings'
 import { knownSharper, sharper } from '../state/sharper'
 import * as art from './art'
-import { calmed, moving, whenCalm } from './calm'
+import { calmed, reveal, slides, whenCalm } from './calm'
 import { H, paint, type Painted, SOFT_H, SOFT_W, W } from './painter'
 
 const HOLD_MS = 550
@@ -49,7 +49,7 @@ export function Press(p: { class?: string; children: JSX.Element; onPress: () =>
 
 const SLIDE_PX = 40, SLIDE_MS = 200
 /** Brings in the page of another tab, from the side that tab is on. The page is one layer that the TV's compositor moves alone: no layout and no painting. */
-export const slide = (page: HTMLElement, side: 1 | -1) => { moving(); page.animate([{ opacity: 0, transform: `translateX(${side * SLIDE_PX}px)` }, { opacity: 1, transform: 'none' }], { duration: SLIDE_MS, easing: 'cubic-bezier(.22,.8,.24,1)' }) }
+export const slide = (page: HTMLElement, side: 1 | -1) => { slides(SLIDE_MS); page.animate([{ opacity: 0, transform: `translateX(${side * SLIDE_PX}px)` }, { opacity: 1, transform: 'none' }], { duration: SLIDE_MS, easing: 'cubic-bezier(.22,.8,.24,1)' }) }
 
 /** A tab opens once focus rests on it, so passing over tabs loads nothing. */
 export const TAB_REST_MS = 140
@@ -97,7 +97,9 @@ export function Img(p: { src?: string; class?: string; alt?: string; name?: stri
     const timer = setTimeout(() => setLate(true), LATE_MS)
     onCleanup(() => clearTimeout(timer))
   })
-  const loaded = (i: HTMLImageElement) => { const of = src(), done = () => { if (src() === of) setReady(true) }; i.decode().then(done, done) }
+  let drop = () => {}
+  onCleanup(() => drop())
+  const loaded = (i: HTMLImageElement) => { const of = src(), done = () => { drop(); drop = reveal(() => { if (src() === of) setReady(true) }) }; i.decode().then(done, done) }
   return (
     <>
       <Show when={p.name && late() && !ready()}><div class="blank">{p.name}</div></Show>
@@ -194,6 +196,8 @@ export function settled<T>(value: () => T | undefined, ms: number) {
   return out
 }
 
+/** How long nothing moves before the first picture of a page that slid in. */
+const FIRST_ART_MS = 120
 /** A picture narrower than this is worth replacing. A little less than the page, since servers round when they scale. */
 const WIDE_ENOUGH = W - 20
 /**
@@ -201,8 +205,9 @@ const WIDE_ENOUGH = W - 20
  * full-screen layer costs frames. So the shading is painted into the picture and each canvas is
  * opaque: at rest one layer is drawn, during a fade two. A canvas holds 8 MB, and many pages stay
  * built, so the one behind is emptied after each fade. Only a page that can blur has the third.
+ * Patient has the first picture come after the page and its posters, not while they are drawn.
  */
-export function Backdrop(p: { item?: Item; ambient?: boolean }) {
+export function Backdrop(p: { item?: Item; ambient?: boolean; patient?: boolean }) {
   const pics: HTMLCanvasElement[] = []
   let soft: HTMLCanvasElement | undefined, front = 0, shownKey = ''
   const put = (c: HTMLCanvasElement, b: ImageBitmap | null) => (c.getContext('bitmaprenderer', { alpha: false }) as ImageBitmapRenderingContext).transferFromImageBitmap(b)
@@ -228,7 +233,7 @@ export function Backdrop(p: { item?: Item; ambient?: boolean }) {
         whenCalm(() => { if (pics[front] !== under) put(under, null) })
       }
     }
-    const offer = (r: Painted) => { drop(); discard(ready); if (!shownKey) show(r); else { ready = r; drop = whenCalm(() => show(r)) } }
+    const offer = (r: Painted) => { drop(); discard(ready); if (!shownKey && !p.patient) show(r); else { ready = r; drop = whenCalm(() => show(r), shownKey ? 0 : FIRST_ART_MS) } }
     const load = (src: string | undefined, blurred: boolean, got: (r: Painted) => void) => { stop = paint(src, blurred, p.ambient !== undefined, got) }
     /** The larger picture, or what to do when it can't be had. */
     const larger = (src: string, or: () => void) => load(src, false, (r) => { if (r.width) offer(r); else { discard(r); or() } })
@@ -277,7 +282,8 @@ export function Credits(p: { item: Item }) {
   return <Show when={names('Director') || names('Actor')}><p class="credits"><Part label={t('director')} names={names('Director')} /><Part label={t('starring')} names={names('Actor')} /></p></Show>
 }
 
-export interface Choice { label: string; detail?: string; selected?: boolean; pick: () => void }
+/** Stay keeps the menu open, for a choice that leads to others. */
+export interface Choice { label: string; detail?: string; selected?: boolean; stay?: boolean; pick: () => void }
 export function Menu(p: { title: string; choices: Choice[]; onClose: () => void }) {
   let el!: HTMLDivElement
   const before = document.activeElement as HTMLElement | null
@@ -285,12 +291,14 @@ export function Menu(p: { title: string; choices: Choice[]; onClose: () => void 
   onCleanup(onKeys((e) => { if (isBack(e)) { p.onClose(); return true } }))
   onCleanup(() => queueMicrotask(() => { if (before?.isConnected) focus(before) }))
   const picked = () => Math.max(0, p.choices.findIndex((c) => c.selected))
+  // Other choices took the place of the one that had focus.
+  createEffect(on(() => p.choices, () => queueMicrotask(() => { if (el.isConnected && !el.contains(document.activeElement)) focusFirst(el) }), { defer: true }))
   return (
     <div class="menu" ref={el} data-scope>
       <h3>{p.title}</h3>
       <div class="list" data-group="col">
         <For each={p.choices}>{(c, i) => (
-          <Press class="choice" selected={c.selected} autofocus={i() === picked()} onFocus={() => (el.querySelectorAll('.choice')[i()] as HTMLElement).scrollIntoView({ block: 'nearest', behavior: 'smooth' })} onPress={() => { c.pick(); p.onClose() }}>
+          <Press class="choice" selected={c.selected} autofocus={i() === picked()} onFocus={() => (el.querySelectorAll('.choice')[i()] as HTMLElement).scrollIntoView({ block: 'nearest', behavior: 'smooth' })} onPress={() => { c.pick(); if (!c.stay) p.onClose() }}>
             <Icon name="check" /><div><b>{c.label}</b><Show when={c.detail}><span>{c.detail}</span></Show></div>
           </Press>
         )}</For>

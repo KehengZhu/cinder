@@ -1,6 +1,6 @@
 {
   "name": "cinder",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "description": "A fast, cinematic Emby client for LG webOS TVs",
@@ -23,7 +23,8 @@
     "package": "npm run build && node scripts/package.mjs",
     "deploy": "npm run build && node scripts/ratings.mjs && node scripts/package.mjs && node scripts/deploy.mjs",
     "server": "node scripts/server.mjs",
-    "tmdb": "node scripts/tmdb.mjs"
+    "tmdb": "node scripts/key.mjs tmdb",
+    "opensubtitles": "node scripts/key.mjs opensubtitles"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.0",

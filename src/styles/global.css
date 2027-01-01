@@ -33,13 +33,14 @@ nav.away { transform: translateY(-120px); opacity: 0; }
 .tabs, .sorts, .seasons { display: flex; gap: 6px; }
 /* One library: the way back, then the names of all. These slide so that the one in use is in the middle, if there are enough. */
 .strip .tabs { width: 100%; padding-left: 52px; align-items: center; gap: 0; }
-.back { position: relative; flex: none; height: 60px; padding: 0 28px 0 16px; border-radius: 30px; display: flex; align-items: center; gap: 6px; background: var(--fill); font-size: 27px; font-weight: 600; white-space: nowrap; transition: transform var(--move), background-color 160ms, color 160ms; }
+.back { position: relative; flex: none; height: 60px; padding: 0 28px 0 16px; border-radius: 30px; display: flex; align-items: center; gap: 6px; background: var(--fill); font-size: 27px; font-weight: 600; white-space: nowrap; transition: transform var(--move); }
 .back .icon { width: 32px; height: 32px; stroke-width: 2.6; }
 .back:focus { color: #0b0b0d; background: #fff; transform: scale(1.06); }
 .window { flex: 1; min-width: 0; height: 90px; margin-left: 26px; overflow: hidden; -webkit-mask-image: linear-gradient(to right, transparent, #000 40px calc(100% - 120px), transparent); }
 .run { position: relative; width: max-content; height: 100%; padding: 0 130px 0 24px; display: flex; align-items: center; gap: 6px; transform: translateX(var(--x)); transition: transform var(--move); }
 .back::after { content: ''; position: absolute; right: -24px; width: 2px; height: 32px; background: var(--text-3); }
-.tab { height: 60px; padding: 0 28px; border-radius: 30px; display: flex; align-items: center; color: var(--text-2); font-size: 27px; font-weight: 600; white-space: nowrap; transition: transform var(--move), background-color 160ms, color 160ms; }
+/* Colors change at once: fading them would paint the whole strip again in every frame. */
+.tab { height: 60px; padding: 0 28px; border-radius: 30px; display: flex; align-items: center; color: var(--text-2); font-size: 27px; font-weight: 600; white-space: nowrap; transition: transform var(--move); }
 .tab.glyph { padding: 0 16px; }
 .tab.selected { color: var(--text); background: var(--fill); }
 .tab:focus { color: #0b0b0d; background: #fff; transform: scale(1.06); }
@@ -174,6 +175,17 @@ nav.away { transform: translateY(-120px); opacity: 0; }
 .screen.under[data-cold] .page { visibility: hidden; transition: visibility 0s 300ms; }
 /* The page that shows lies on top, so the pointer finds nothing in the others. */
 .pane { position: absolute; z-index: 1; inset: 0; contain: strict; will-change: opacity; }
+.pane[data-veiled] { opacity: 0; }
+/* The shapes that slide in for a page that is not painted yet: one layer of plain color. */
+.bones { position: absolute; z-index: 0; inset: 618px var(--edge) auto; display: flex; gap: 28px; will-change: transform; }
+.bones i, .rec .waiting i { width: 232px; height: 348px; border-radius: 14px; background: #1b1b20; }
+.bones.wide, .bones.tiles { gap: 32px; } .bones.wide i, .bones.tiles i { width: 416px; height: 234px; }
+.bones.tiles { top: 266px; flex-wrap: wrap; gap: 40px 32px; } .bones.grid { top: 268px; flex-wrap: wrap; gap: 44px 22px; }
+.bones i { flex: none; }
+.rec .waiting { position: absolute; top: 0; padding: 0 var(--edge); }
+.sides { position: relative; } .side { position: absolute; inset: 0 0 auto; z-index: 1; }
+/* Faint card by card: a whole row made faint is drawn to a picture of its own first, which costs 50 ms to begin with. */
+.side[data-off] { z-index: 0; pointer-events: none; } .side[data-off] .card { opacity: .001; }
 .pane[data-off] { z-index: 0; opacity: 0; }
 .pane[data-cold] { visibility: hidden; }
 .pane[data-glimpse] { z-index: 2; opacity: .001; pointer-events: none; }
@@ -209,12 +221,14 @@ nav.away { transform: translateY(-120px); opacity: 0; }
 .form h1 { font-size: 84px; line-height: 1; letter-spacing: -.04em; } .form > p { color: var(--text-2); margin-bottom: 26px; } .form .pill { margin-top: 14px; } .form .error { margin: 6px 0 0; color: #ffb4a0; }
 
 /* Menus and messages */
-.menu { position: absolute; z-index: 20; right: var(--edge); bottom: 190px; width: 620px; padding: 28px 18px 18px; border-radius: 32px; background: rgba(38,38,43,.97); box-shadow: 0 40px 90px rgba(0,0,0,.6); animation: rise 260ms var(--ease) both; }
+.menu { position: absolute; z-index: 20; right: var(--edge); bottom: 190px; width: 620px; padding: 28px 18px 18px; border-radius: 32px; background: rgba(38,38,43,.97); box-shadow: 0 0 0 2px rgba(255,255,255,.08); animation: rise 260ms var(--ease) both; }
 .menu h3 { font-size: 25px; color: var(--text-3); padding: 0 22px 16px; }
-.menu .list { max-height: 560px; overflow: hidden; }
+/* A list that scrolls by itself is a layer, which the TV moves without drawing it again. */
+.menu .list { max-height: 560px; overflow-y: auto; }
+.menu .list::-webkit-scrollbar { display: none; }
 .choice { min-height: 74px; padding: 12px 22px; border-radius: 18px; display: flex; align-items: center; gap: 18px; font-size: 28px; }
 .choice .icon { width: 28px; height: 28px; stroke-width: 2.6; opacity: 0; } .choice.selected .icon { opacity: 1; }
-.choice b, .choice span { display: block; } .choice b { font-weight: 600; } .choice span { font-size: 24px; color: var(--text-3); }
+.choice b, .choice span { display: block; } .choice > div { min-width: 0; } .choice b { font-weight: 600; } .choice span { overflow-wrap: anywhere; font-size: 24px; color: var(--text-3); }
 .choice:focus { background: #fff; color: #0b0b0d; } .choice:focus span { color: rgba(0,0,0,.6); }
 .toast { position: absolute; z-index: 50; left: 50%; bottom: 80px; transform: translate(-50%, 20px); padding: 20px 36px; border-radius: 34px; background: rgba(44,44,50,.97); font-size: 27px; opacity: 0; transition: opacity 220ms, transform var(--move); pointer-events: none; }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }

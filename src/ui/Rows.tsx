@@ -1,5 +1,5 @@
 // The top of Home, Movies and TV Shows: rows of titles, with the focused one's picture and facts above.
-import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from 'solid-js'
+import { createComputed, createEffect, createMemo, createSignal, For, on, onCleanup, Show, untrack } from 'solid-js'
 import type { Item } from '../api/types'
 import { push } from '../state/app'
 import { warm } from './ahead'
@@ -17,6 +17,8 @@ export interface Row {
   tabs?: { key: string; name: string; items: Item[] }[]
 }
 
+/** The text about the first title of a tab comes once the tabs are at rest, not while they move. */
+const AFTER_TAB_MS = 140
 const HEIGHT = 478, AHEAD = 2, WAITING = 7
 
 /** Waiting says whether rows may still come: their place is then held. */
@@ -44,6 +46,8 @@ export function createRows(rows: () => Row[], waiting: () => boolean) {
     // A row can be gone from the list a moment before its cards are taken away.
     const row = createMemo<Row | undefined>((old) => rows().find((r) => r.key === q.name) ?? old)
     const n = () => rows().findIndex((r) => r.key === q.name)
+    let rest = 0
+    onCleanup(() => clearTimeout(rest))
     const [tab, setTab] = createSignal<string>(), [last, setLast] = createSignal<Item>()
     onLeft(() => { setTab(undefined); setLast(undefined) })
     createEffect(on(() => row()?.items, () => setLast(undefined), { defer: true }))
@@ -55,20 +59,38 @@ export function createRows(rows: () => Row[], waiting: () => boolean) {
       <Shelf title="" items={items(c.tab)} kind={row()?.look === 'wide' ? 'wide' : 'poster'} ranked={row()?.look === 'ranked'} caption={row()?.look === 'wide'} note={row()?.note}
         onPress={(item) => push({ name: 'detail', item })} onFocus={(i) => { setLast(i); setPicked(i) }} />
     )
+    // The cards of the open tab, and of those beside it once focus is on the tabs. These are painted below it, too faint to
+    // be seen, so that going to one is only a switch. One that is not there yet has gray shapes until nothing moves.
+    const [kept, setKept] = createSignal<string[]>([]), [among, setAmong] = createSignal(false)
+    createComputed(on([open, () => among() && here() === q.name, tabs], ([x, near, all]) => {
+      if (!x) return
+      const at = all.indexOf(x), add = (...k: (string | undefined)[]) => setKept((l) => [...l, ...k.filter((y): y is string => !!y && !l.includes(y))])
+      if (!untrack(kept).length) add(x)
+      onCleanup(whenCalm(() => {
+        setKept((l) => l.filter((y) => y === x || (near && Math.abs(all.indexOf(y) - at) < 2)))
+        add(x)
+        if (near) stop = whenCalm(() => { add(all[at + 1]); stop = whenCalm(() => add(all[at - 1])) })
+      }))
+      let stop = () => {}
+      onCleanup(() => stop())
+    }))
     return (
-      <section class="rec" classList={{ far: far(n()) }} style={{ transform: `translateY(${Math.max(0, n()) * HEIGHT}px)` }} onFocusIn={() => { setHere(q.name); grow(n() + 1 + AHEAD) }}>
+      <section class="rec" classList={{ far: far(n()) }} style={{ transform: `translateY(${Math.max(0, n()) * HEIGHT}px)` }} onFocusIn={(e) => { setAmong(!!e.target.closest('.sorts')); setHere(q.name); grow(n() + 1 + AHEAD) }}>
         <div class="head">
           <h2>{row()?.title}<Show when={why()}>{(x) => <span>{x()}</span>}</Show></h2>
-          <Show when={row()?.tabs}><Tabs class="sorts" items={tabs()} label={(x) => row()?.tabs?.find((y) => y.key === x)?.name ?? ''} selected={(x) => open() === x} open={(x) => { setTab(x); setPicked(items(x)[0]) }} onFocusIn={() => { setPicked(items(open())[0]); for (const x of row()?.tabs ?? []) warm(x.items.slice(0, WAITING)) }} /></Show>
+          <Show when={row()?.tabs}><Tabs class="sorts" items={tabs()} label={(x) => row()?.tabs?.find((y) => y.key === x)?.name ?? ''} selected={(x) => open() === x} open={(x) => { setTab(x); clearTimeout(rest); rest = window.setTimeout(() => setPicked(items(x)[0]), AFTER_TAB_MS) }} ready={() => !open() || kept().includes(open()!)} onFocusIn={() => { setPicked(items(open())[0]); for (const x of row()?.tabs ?? []) warm(x.items.slice(0, WAITING)) }} /></Show>
         </div>
-        <Show when={row()?.tabs} fallback={<Cards />}><Show when={open()} keyed>{(x) => <Cards tab={x} />}</Show></Show>
+        <Show when={row()?.tabs} fallback={<Cards />}><div class="sides">
+          <Show when={open() && !kept().includes(open()!)}><div class="waiting"><For each={Array(WAITING).fill(0)}>{() => <i />}</For></div></Show>
+          <For each={kept()}>{(x) => <div class="side" attr:data-off={open() === x ? undefined : ''}><Cards tab={x} /></div>}</For>
+        </div></Show>
       </section>
     )
   }
 
   return {
     place, reset,
-    Scene: () => <Backdrop item={picture()} />,
+    Scene: () => <Backdrop item={picture()} patient />,
     Front: () => (
       <>
         <Show when={text()} keyed>{(it) => (

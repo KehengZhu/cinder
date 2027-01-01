@@ -144,10 +144,10 @@ function Shell() {
           </div>
         </nav>
         <div class="page" ref={page}>
-        <Pane shown={tab() === 'home'} top={!stack().length}><Home /></Pane>
+        <Pane now bones="wide" shown={tab() === 'home'} top={!stack().length}><Home /></Pane>
         <For each={tabs()}>{(x) => <Show when={built().has(x.id)}><Pane shown={tab() === x.id} top={!stack().length}><Library view={x.view} picks={x.picks} onScroll={(y) => setScrolled(y > 0)} /></Pane></Show>}</For>
-        <Show when={many() && built().has('libraries')}><Pane shown={tab() === 'libraries'} top={!stack().length}><Libraries views={views.latest ?? []} onScroll={(y) => setScrolled(y > 0)} /></Pane></Show>
-        <Show when={built().has('favorites')}><Pane shown={tab() === 'favorites'} top={!stack().length}><Library view={favorites()} onScroll={(y) => setScrolled(y > 0)} /></Pane></Show>
+        <Show when={many() && built().has('libraries')}><Pane bones="tiles" shown={tab() === 'libraries'} top={!stack().length}><Libraries views={views.latest ?? []} onScroll={(y) => setScrolled(y > 0)} /></Pane></Show>
+        <Show when={built().has('favorites')}><Pane bones="grid" shown={tab() === 'favorites'} top={!stack().length}><Library view={favorites()} onScroll={(y) => setScrolled(y > 0)} /></Pane></Show>
         <Switch>
           <Match when={tab() === 'search'}><Search onScroll={(y) => setScrolled(y > 0)} /></Match>
           <Match when={tab() === 'settings'}><Settings onScroll={(y) => setScrolled(y > 0)} /></Match>

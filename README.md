@@ -18,7 +18,7 @@
 - **More to browse.** Movies and TV Shows open with rows of recommendations: Trending Now, Because You Watched, popular titles by genre, new releases and the best rated. Every title is in your library. Move onto one to see its artwork, story, rating, quality and cast.
 - **Original quality.** Cinder plays the original file through the TV's own video pipeline and never asks the server to transcode.
 - **One entry per title.** Copies of a movie or show in several qualities appear once, with a version menu.
-- **Chinese and English subtitles together.** When a file has both, Cinder can show one above the other.
+- **Chinese and English subtitles together.** When a file has both, Cinder can show one above the other. With a key, it can [find what is missing online](#opensubtitles-key-optional).
 - **Playback speed from 0.75× to 2×**, with sound. Cinder picks speeds that fit the screen's refresh rate to avoid stutter.
 - **The rest you expect.** Continue Watching, Up Next, next-episode autoplay, Skip Intro, favorites, search, and audio and subtitle menus. The interface is in English and Simplified Chinese.
 
@@ -77,6 +77,10 @@ Open Cinder and enter your server's address, your username and your password. An
 
 With a free API key from [TMDB](https://www.themoviedb.org/settings/api), Cinder also shows what is popular in Chinese, Top 10 Today follows TMDB's daily ranking, and the picks made from what you watched use TMDB's recommendations instead of your server's similar titles. It also replaces backgrounds that are too small for the screen with larger ones. Enter the key in **Settings** → **TMDB API Key**. Without one, whatever needs TMDB stays hidden.
 
+### OpenSubtitles key (optional)
+
+With an API key from [OpenSubtitles](https://www.opensubtitles.com/consumers), entered in **Settings** → **OpenSubtitles API Key**, the player's **Subtitles** menu gets **Find Subtitles Online**. It looks for Chinese and English subtitles, shows the best of each and keeps what you choose on the TV. A free key allows 5 downloads a day. A subtitle that is on the TV already does not count again.
+
 ### Update
 
 In the Homebrew Channel, open Cinder and select **Update**. Otherwise, install the new `.ipk` over the old one. You stay signed in either way.
@@ -98,6 +102,7 @@ Cinder has no analytics, no ads and no account of its own. It talks to:
 - **your Emby server**, for everything about your library. The sign-in token is stored on the TV; your password is not.
 - **Cinemeta**, once a day, for the public lists behind the recommendations. The matching happens on your own server, and nothing about you or your library is sent to Cinemeta.
 - **TMDB**, only if you enter a key. Cinder sends the key and the TMDB numbers of movies and shows: for Because You Watched, one you watched recently or have in your favorites; for larger backgrounds, those you look at whose background is too small.
+- **OpenSubtitles**, only if you enter a key, and only when you look for subtitles or play something you chose them for. Cinder sends the key, the IMDb or TMDB number of the movie or show, and the season and episode.
 - **IMDb**, once a week on rooted TVs, to download its ratings file.
 
 ## Troubleshooting
@@ -127,4 +132,4 @@ npm run package    # builds out/app.cinder.tv_<version>_all.ipk
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 
-Cinder is an independent project. It is not affiliated with Emby, LG, IMDb or TMDB.
+Cinder is an independent project. It is not affiliated with Emby, LG, IMDb, TMDB or OpenSubtitles.

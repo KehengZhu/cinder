@@ -20,6 +20,9 @@ const en = {
   language: 'Language', hdrBoost: 'HDR Brightness Boost', hdrBoostHint: 'Lifts dark HDR video while it plays, then restores your picture settings', preferSdr: 'Prefer SDR Versions', preferSdrHint: 'Among versions of the same resolution',
   autoNext: 'Play Next Episode Automatically', on: 'On', account: 'Account', endsAt: 'Ends at {0}',
   favorites: 'Favorites', zhSubs: 'Chinese subtitles', enSubs: 'English subtitles', dualSubs: 'Chinese and English subtitles', noSubs: 'No subtitles', episodeCount: '{0} episodes', libraries: 'Libraries', dual: 'Chinese + English', loadingSubtitles: 'Loading subtitles…', back: 'Back', track: 'Track {0}', mandarin: 'Mandarin', cantonese: 'Cantonese', simplified: 'Simplified Chinese', traditional: 'Traditional Chinese', forced: 'Forced', subtitlesFailed: 'These subtitles can’t be shown',
+  online: 'Online Subtitles', findOnline: 'Find Subtitles Online…', looking: 'Looking for subtitles…', noneOnline: 'No Chinese or English subtitles found', moreResults: 'More Results', downloads: '{0} downloads', trusted: 'Trusted', exactMatch: 'Made for this file',
+  subtitleSetup: 'Your server doesn’t let you download subtitles', subtitleSetupHint: 'Enter a free OpenSubtitles API key in Settings to get them directly.', subtitleKeyBad: 'OpenSubtitles didn’t accept your API key', subtitleLimit: 'You’ve reached today’s OpenSubtitles download limit', subtitleDown: 'Can’t get subtitles right now. Try again later.',
+  subtitleKey: 'OpenSubtitles API Key', subtitleKeyHint: 'Optional. Finds Chinese and English subtitles online while you watch',
 }
 export type Key = keyof typeof en
 
@@ -43,6 +46,9 @@ const zh: Record<Key, string> = {
   language: '语言', hdrBoost: 'HDR 提亮', hdrBoostHint: '播放偏暗的 HDR 视频时提亮画面，结束后恢复原设置', preferSdr: '优先 SDR 版本', preferSdrHint: '同一清晰度有多个版本时优先选用',
   autoNext: '自动播放下一集', on: '开启', account: '账户', endsAt: '{0} 结束',
   favorites: '收藏', zhSubs: '中文字幕', enSubs: '英文字幕', dualSubs: '中英字幕', noSubs: '无字幕', episodeCount: '{0} 集', libraries: '媒体库', dual: '中英双语', loadingSubtitles: '正在加载字幕…', back: '返回', track: '轨道 {0}', mandarin: '国语', cantonese: '粤语', simplified: '简体中文', traditional: '繁体中文', forced: '强制', subtitlesFailed: '无法显示此字幕',
+  online: '在线字幕', findOnline: '在线查找字幕…', looking: '正在查找字幕…', noneOnline: '没有找到中文或英文字幕', moreResults: '更多结果', downloads: '{0}次下载', trusted: '可信来源', exactMatch: '与此文件完全匹配',
+  subtitleSetup: '服务器不允许你下载字幕', subtitleSetupHint: '在设置里填写免费的 OpenSubtitles API 密钥，就能直接获取。', subtitleKeyBad: 'OpenSubtitles 不接受你的 API 密钥', subtitleLimit: '今天的 OpenSubtitles 下载次数已用完', subtitleDown: '暂时无法获取字幕，请稍后再试。',
+  subtitleKey: 'OpenSubtitles API 密钥', subtitleKeyHint: '选填，播放时可在线查找中英文字幕',
 }
 
 export type Lang = 'en' | 'zh'

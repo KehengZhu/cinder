@@ -9,7 +9,10 @@ import { Engine } from '../player/engine'
 import { fitsScreen, RATES, realRate } from '../player/rates'
 import { chooseSource } from '../player/source'
 import { describe, isHdr, streamsOf, trackKey } from '../player/tracks'
-import { fallback, findPair, isBilingual, isText, layout, loadCues, type Line, type Pair } from '../player/subtitles'
+import { findOnline, type Group, isChinese, isWhole, keepOnline, keptOnline, onlineCues, type OnlineProblem, onlineTrack, type OnlineTrack, problemOf } from '../player/online'
+import { chineseOf, englishOf, fallback, findPair, isBilingual, isText, layout, loadCues, type Line, type Pair } from '../player/subtitles'
+import { Scrub } from '../player/scrub'
+import { whenCalm } from '../ui/calm'
 import { cuesAt, type Cue } from '../player/vtt'
 import { pop, replaceTop, server, settings, toast, touchLibrary, updateSettings } from '../state/app'
 import { lang, t } from '../state/i18n'
@@ -19,21 +22,23 @@ import '../styles/player.css'
 
 const HIDE_MS = 4000
 const PEEK_MS = 1500
-const COMMIT_MS = 500
+/** The controls are drawn for the first time once nothing has moved for so long, and then kept for so long. */
+const GLIMPSE_AFTER_MS = 200, GLIMPSE_MS = 500
 const REPORT_MS = 10_000
-const NUDGE_REPEAT_MS = 100
 const SEEK_SETTLE_MS = 4000
 const NEXT_CARD_S = 30
 const STOPGAP_MS = 1500
 const WARM_NEXT_AT = 0.4
 const TRACK_WIDTH = 1760
 const CLOCK_MS = 5000
+/** Subtitles shown for each language after More, and how many are tried for one that is whole. */
+const MORE = 5, TRIES = 2
 
 // Speed carries over from one episode to the next, but not to the next thing chosen by hand.
 let carriedRate = 1
 
 type Osd = 'hidden' | 'peek' | 'full'
-type Panel = 'speed' | 'audio' | 'subtitles'
+type Panel = 'speed' | 'audio' | 'subtitles' | 'online'
 
 export default function Player(p: { item: Item; start: number; sourceId?: string }) {
   let video!: HTMLVideoElement, sink!: HTMLDivElement, scrub!: HTMLDivElement, root!: HTMLDivElement
@@ -56,6 +61,9 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
   const [lower, setLower] = createSignal<MediaStream>()
   const [lines, setLines] = createSignal<Line[]>([])
   const [waiting, setWaiting] = createSignal(false)
+  /** Subtitles from the internet: those in use, and what was found last. */
+  const [online, setOnline] = createSignal<OnlineTrack[]>([])
+  const [found, setFound] = createSignal<Record<Group, OnlineTrack[]> | 'looking' | OnlineProblem>(), [more, setMore] = createSignal(false)
   /** Moves on while the film is paused, and the end time with it. */
   const [clock, setClock] = createSignal(0)
 
@@ -64,13 +72,22 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
   let canSteady = onTV, opened = false
   let alive = true, started = false, primed = false, boosted = false, retried = false
   let session = '', lastTime = p.start
-  let cues: Cue[] = [], under: Cue[] = [], drawn = '', warmed = false, nativeOn = false, subtitleJob = 0
-  let hideTimer = 0, commitTimer = 0, settleTimer = 0, lastNudge = 0, held = 0
+  let cues: Cue[] = [], under: Cue[] = [], drawn = '', warmed = false, nativeOn = false, subtitleJob = 0, onlineJob = 0
+  let hideTimer = 0, settleTimer = 0
 
   const audios = createMemo(() => describe(source() ? streamsOf(source()!, 'Audio') : []))
-  const subtitles = createMemo(() => describe(source() ? streamsOf(source()!, 'Subtitle') : []))
+  const inFile = () => (source() ? streamsOf(source()!, 'Subtitle') : [])
+  const subtitles = createMemo(() => describe([...online().map((x) => x.stream), ...inFile()]))
   const at = () => target() ?? time()
-  const fraction = () => (length() ? Math.min(1, at() / length()) : 0)
+  /** Moves the bar. While a key is held this runs in every frame, so it touches nothing that has to be laid out. */
+  let bar: HTMLElement | undefined, knob: HTMLDivElement | undefined, when: HTMLDivElement | undefined
+  const drawBar = (s: number) => {
+    if (!bar || !knob || !when) return
+    const f = length() ? Math.min(1, s / length()) : 0, x = f * TRACK_WIDTH
+    bar.style.transform = `translateX(${x - TRACK_WIDTH}px)`
+    knob.style.transform = `translateX(${x}px)`
+    when.style.transform = `translateX(${Math.max(60 - x, Math.min(0, TRACK_WIDTH - 60 - x))}px)`
+  }
 
   // ---- Server ----
   const report = (kind: 'start' | 'progress' | 'stop') => {
@@ -78,7 +95,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
     if (!s || (!started && kind !== 'start')) return Promise.resolve()
     return server().report(kind, {
       itemId: p.item.Id, sourceId: s.Id, playSessionId: session, positionTicks: lastTime * art.TICKS, paused: paused(), rate: real(rate()),
-      audioIndex: audio()?.Index, subtitleIndex: subtitle()?.Index ?? -1,
+      audioIndex: audio()?.Index, subtitleIndex: subtitle() && !onlineTrack(subtitle()!) ? subtitle()!.Index : -1,
     }).catch(() => {})
   }
 
@@ -91,10 +108,10 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
       setItem(full)
       if (!s) return fail('cantPlay')
       session = info.playSessionId
-      setSource(s)
+      batch(() => { setSource(s); if (!opened) setOnline(keptOnline(s.Id)) })
       setLength(art.seconds(s.RunTimeTicks ?? full.RunTimeTicks))
       // Asked for before the picture, so a slow server gets a head start.
-      const w = wantedSubtitle(streamsOf(s, 'Subtitle'))
+      const w = firstSubtitle()
       for (const x of [w?.main, w?.second]) if (x && isText(x)) cuesOf(x).catch(() => {})
       engine.load(server().streamUrl(full.Id, s, session), startAt, canSteady && (rate() !== 1 || wantedRate !== 1))
     } catch { if (alive) fail('failed') }
@@ -125,30 +142,23 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
   const toggle = () => { if (video.paused) void video.play().catch(() => {}); else video.pause() }
 
   function seekTo(s: number) {
-    clearTimeout(commitTimer); clearTimeout(settleTimer)
-    commitTimer = 0
+    clearTimeout(settleTimer)
+    nudger.active = false
     setTarget(s)
     lastTime = s
     video.currentTime = s
     settleTimer = window.setTimeout(() => setTarget(undefined), SEEK_SETTLE_MS)
   }
 
-  function nudge(step: -1 | 1, repeat: boolean, stamp: number) {
-    if (repeat && stamp - lastNudge < NUDGE_REPEAT_MS) return
-    lastNudge = stamp
-    held = repeat ? held + 1 : 0
-    const size = held < 6 ? 10 : held < 16 ? 20 : held < 32 ? 30 : 60
-    clearTimeout(settleTimer); clearTimeout(commitTimer)
-    setTarget(Math.max(0, Math.min((length() || Infinity) - 2, at() + step * size)))
-    commitTimer = window.setTimeout(() => { seekTo(target()!); poke() }, COMMIT_MS)
+  const nudger = new Scrub({
+    now: at, length, draw: (x) => drawBar(x), aim: setTarget,
+    seek: (x) => { seekTo(x); poke() },
+  })
+  function nudge(key: number, step: -1 | 1, repeat: boolean) {
+    clearTimeout(settleTimer)
+    nudger.press(key, step, repeat)
     if (osd() === 'hidden') setOsd('peek')
     poke()
-  }
-
-  function dropNudge() {
-    if (!commitTimer) return
-    clearTimeout(commitTimer); commitTimer = 0
-    setTarget(undefined)
   }
 
   /** rate() is the speed shown. This is the one played, matched to the film's frame rate. */
@@ -184,14 +194,15 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
     else if (byHand) toast(t('audioFailed'))
   }
 
-  const cuesOf = (s: MediaStream) => loadCues(`${source()!.Id}:${s.Index}`, server().subtitleUrl(p.item.Id, source()!.Id, s.Index))
+  const cuesOf = (s: MediaStream) => onlineTrack(s) ? onlineCues(onlineTrack(s)!, p.item.Id, source()!.Id) : loadCues(`${source()!.Id}:${s.Index}`, server().subtitleUrl(p.item.Id, source()!.Id, s.Index))
   const native = async (s: MediaStream) => {
-    const inFile = subtitles().filter((x) => !x.stream.IsExternal).findIndex((x) => x.stream === s)
-    return inFile >= 0 && await engine.setNativeSubtitle(inFile)
+    const nth = inFile().filter((x) => !x.IsExternal).indexOf(s)
+    return nth >= 0 && await engine.setNativeSubtitle(nth)
   }
 
   async function changeSubtitle(s: MediaStream | undefined, byHand: boolean, second?: MediaStream) {
     const job = ++subtitleJob
+    if (byHand) onlineJob++
     const current = () => alive && job === subtitleJob
     cues = []; under = []; setLines([]); setWaiting(false); setSubtitle(s); setLower(second)
     if (nativeOn) { nativeOn = false; await engine.setNativeSubtitle(null) }
@@ -233,6 +244,84 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
     return (want === 'dual' ? findPair(streams) : undefined) ?? (one && { main: one })
   }
 
+  /** What the film starts with. What was found online for this very file comes before what is in it. */
+  function firstSubtitle(): Pair | undefined {
+    const mine = online(), main = mine.find((x) => isChinese(x.found)) ?? mine[0], want = settings().subtitleLang
+    if (!main || want === 'off') return wantedSubtitle(inFile())
+    if (want === 'dual' && !isChinese(main.found)) { const zh = chineseOf(inFile()); return zh ? { main: zh, second: main.stream } : { main: main.stream } }
+    return { main: main.stream, second: want === 'dual' ? mine.find((x) => !isChinese(x.found))?.stream ?? englishOf(inFile()) : undefined }
+  }
+
+  // ---- Subtitles from the internet ----
+  async function look() {
+    setMore(false); setPanel('online')
+    const had = found()
+    if (had === 'looking' || typeof had === 'object') return
+    setFound('looking')
+    try { const r = await findOnline(item(), source()!); if (alive) setFound(r) } catch (e) { if (alive) setFound(problemOf(e)) }
+  }
+  /** The first of these that goes on to the end of the film, or else the one that goes furthest. */
+  async function whole(list: OnlineTrack[]): Promise<OnlineTrack> {
+    let best: OnlineTrack | undefined, end = -1, problem: unknown
+    for (const x of list.slice(0, TRIES)) {
+      try {
+        const c = await cuesOf(x.stream)
+        if (isWhole(c, length())) return x
+        if (c.length && c.at(-1)!.end > end) { best = x; end = c.at(-1)!.end }
+      } catch (e) { problem = e; break }
+    }
+    if (best) return best
+    throw problem ?? new Error('No cues')
+  }
+  /**
+   * Gets and shows the best of these: over English found too or from the file, or under the Chinese of the file.
+   * One said to have both languages may lack the English. changeSubtitle() leaves out what comes under it when it has both.
+   */
+  async function takeOnline(list: OnlineTrack[], under?: OnlineTrack[] | MediaStream, over?: MediaStream) {
+    const job = ++onlineJob, current = () => alive && job === onlineJob
+    setWaiting(true)
+    try {
+      const main = await whole(list)
+      if (!current()) return
+      // The Chinese alone is better than nothing.
+      const extra = Array.isArray(under) ? await whole(under).catch(() => undefined) : undefined
+      if (!current()) return
+      const second = extra?.stream ?? (Array.isArray(under) ? undefined : under), mine = extra ? [main, extra] : [main]
+      setOnline((l) => [...mine, ...l.filter((x) => !mine.includes(x))])
+      keepOnline(source()!.Id, mine)
+      updateSettings({ subtitleLang: second || over || main.found.language === 'both' ? 'dual' : trackKey(main.stream) })
+      void (over ? changeSubtitle(over, true, main.stream) : changeSubtitle(main.stream, true, second))
+    } catch (e) {
+      if (!current()) return
+      setWaiting(false)
+      const why = problemOf(e)
+      // This one comes with what to do about it.
+      if (why === 'subtitleSetup' && osd() === 'full') batch(() => { setFound(why); setPanel('online') }); else toast(t(why))
+    }
+  }
+  const count = new Intl.NumberFormat(lang() === 'zh' ? 'zh-CN' : 'en-US', { notation: 'compact', maximumFractionDigits: 1 })
+  const about = ({ found: f }: OnlineTrack) => [f.exact ? t('exactMatch') : '', f.trusted ? t('trusted') : '', f.downloads ? t('downloads', count.format(f.downloads)) : '', f.name].filter(Boolean).join(' · ')
+  const nameOf = (x: OnlineTrack) => (x.found.language === 'both' ? t('dual') : describe([x.stream])[0].label)
+  function onlineChoices(): Choice[] {
+    const f = found()
+    if (!f || f === 'looking') return [{ label: t('looking'), stay: true, pick: () => {} }]
+    if (typeof f === 'string') return [{ label: t(f), detail: f === 'subtitleSetup' ? t('subtitleSetupHint') : undefined, pick: () => {} }]
+    const { zh, en } = f, english = englishOf(inFile()), own = chineseOf(inFile())
+    const one = (x: OnlineTrack, rest: OnlineTrack[]): Choice => ({ label: nameOf(x), detail: about(x), selected: x.stream === subtitle() && (x.found.language === 'both' || !lower()), pick: () => void takeOnline(rest, x.found.language === 'both' ? english : undefined) })
+    if (more()) return [...zh.slice(0, MORE), ...en.slice(0, MORE)].map((x) => one(x, [x]))
+    const out: Choice[] = []
+    // One that has both languages is all it takes. Else what the file has comes first, since it is in time with the film.
+    if (zh[0]?.found.language !== 'both') {
+      if (own && !english && en[0]) out.push({ label: t('dual'), detail: about(en[0]), selected: en[0].stream === lower(), pick: () => void takeOnline(en, undefined, own) })
+      else if (zh[0] && (english || en[0])) out.push({ label: t('dual'), detail: about(zh[0]), selected: zh[0].stream === subtitle() && !!lower(), pick: () => void takeOnline(zh, english ?? en) })
+    }
+    if (zh[0]) out.push(one(zh[0], zh))
+    if (en[0]) out.push(one(en[0], en))
+    if (!out.length) return [{ label: t('noneOnline'), pick: () => {} }]
+    if (zh.length > 1 || en.length > 1) out.push({ label: t('moreResults'), stay: true, pick: () => setMore(true) })
+    return out
+  }
+
   /** Has the server start on the next episode's subtitles while this one plays. */
   async function warmNext() {
     const n = next()
@@ -252,7 +341,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
     const preferred = list.find((x) => x.stream === audio()) ?? list.find((x) => set.audioLang && trackKey(x.stream) === set.audioLang) ?? list.find((x) => x.stream.Index === source()?.DefaultAudioStreamIndex) ?? list[0]
     if (preferred && list.length > 1) void changeAudio(preferred.stream, false)
     else setAudio(preferred?.stream)
-    const w = opened ? (subtitle() && !cues.length ? { main: subtitle()!, second: lower() } : undefined) : wantedSubtitle(subtitles().map((x) => x.stream))
+    const w = opened ? (subtitle() && !cues.length ? { main: subtitle()!, second: lower() } : undefined) : firstSubtitle()
     opened = true
     if (w) void changeSubtitle(w.main, false, w.second)
     const r = rate() !== 1 ? rate() : wantedRate
@@ -261,6 +350,25 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
   }
 
   // ---- On-screen controls ----
+  // The TV draws what was never visible only when it first shows, which would be under the first key pressed. So the
+  // controls are there for a moment, too faint to see, once the film plays and whenever a button joins them.
+  const [glimpse, setGlimpse] = createSignal(false)
+  createEffect(() => {
+    if (!shown()) return
+    next(); source(); audios(); item()
+    let end = 0
+    const drop = whenCalm(() => { setGlimpse(true); end = window.setTimeout(() => setGlimpse(false), GLIMPSE_MS) }, GLIMPSE_AFTER_MS)
+    onCleanup(() => { drop(); clearTimeout(end); setGlimpse(false) })
+  })
+  /** One column of pixels, stretched: the same gradient in CSS would fill a layer of 16 MB. */
+  const shade = (c: HTMLCanvasElement) => {
+    const g = c.getContext('2d')
+    if (!g) return
+    const fill = g.createLinearGradient(0, c.height, 0, 0)
+    for (const [at, dark] of [[0, .82], [.3, .6], [.65, .24], [1, 0]]) fill.addColorStop(at, `rgba(0, 0, 0, ${dark})`)
+    g.fillStyle = fill
+    g.fillRect(0, 0, c.width, c.height)
+  }
   const rest = () => focus(root.querySelector<HTMLElement>('.prompts [data-f]') ?? sink)
   function hide() { clearTimeout(hideTimer); setOsd('hidden'); rest() }
   function show() {
@@ -271,7 +379,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
     clearTimeout(hideTimer)
     if (osd() === 'hidden') return
     hideTimer = window.setTimeout(() => {
-      if (panel() || commitTimer || (video.paused && osd() === 'full')) poke()
+      if (panel() || nudger.active || (video.paused && osd() === 'full')) poke()
       else hide()
     }, osd() === 'peek' ? PEEK_MS : HIDE_MS)
   }
@@ -287,10 +395,10 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
     if (c === KEY.stop) { pop(); return true }
     if (problem()) { if (isBack(e)) { pop(); return true } return }
     if (panel()) return
-    if (c === KEY.rewind || c === KEY.forward) { nudge(c === KEY.forward ? 1 : -1, e.repeat, e.timeStamp); return true }
+    if (c === KEY.rewind || c === KEY.forward) { nudge(c, c === KEY.forward ? 1 : -1, e.repeat); return true }
     if (isBack(e)) {
       if (e.repeat) return true
-      dropNudge()
+      nudger.drop()
       if (osd() === 'hidden') pop(); else hide()
       return true
     }
@@ -298,7 +406,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
     const onScrub = !full || loose || document.activeElement === scrub || document.activeElement === sink
     if (c === 37 || c === 39) {
       if (!onScrub) { poke(); return }
-      nudge(c === 39 ? 1 : -1, e.repeat, e.timeStamp)
+      nudge(c, c === 39 ? 1 : -1, e.repeat)
       return true
     }
     if (c === 38 || c === 40) {
@@ -312,7 +420,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
     }
     if (c === KEY.ok && onScrub) {
       if (e.repeat) return true
-      if (commitTimer) { seekTo(target()!); poke() } else { toggle(); show() }
+      if (nudger.active) nudger.now(); else { toggle(); show() }
       return true
     }
   }))
@@ -359,7 +467,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
     ev('waiting', () => setBusy(true))
     ev('canplay', () => setBusy(false))
     // The clock moves first, or the bar would jump back to where the seek began for a moment.
-    ev('seeked', () => { setBusy(false); if (!commitTimer) { clearTimeout(settleTimer); batch(() => { setTime(video.currentTime); setTarget(undefined) }) } })
+    ev('seeked', () => { setBusy(false); if (!nudger.active) { clearTimeout(settleTimer); batch(() => { setTime(video.currentTime); setTarget(undefined) }) } })
     ev('ended', () => { lastTime = length(); if (next() && settings().autoNext) playNext(); else pop() })
     ev('error', () => {
       if (!alive || !engine.loaded) return
@@ -373,7 +481,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
       setClock(Math.floor(Date.now() / CLOCK_MS))
       const now = video.currentTime
       if (!shown() || problem() || !engine.loaded) return
-      if (now > 0) lastTime = commitTimer ? now : target() ?? now
+      if (now > 0) lastTime = nudger.active ? now : target() ?? now
       // Nothing on screen shows less than a second.
       if (Math.floor(now) !== Math.floor(time())) setTime(now)
       const top = cues.length ? cuesAt(cues, now) : '', low = lower() && cues.length ? cuesAt(under, now) : ''
@@ -385,6 +493,11 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
     document.addEventListener('visibilitychange', onVisibility)
     onCleanup(() => { clearInterval(tick); clearInterval(beat); document.removeEventListener('visibilitychange', onVisibility) })
 
+    createEffect(() => { const s = at(); length(); problem(); if (!nudger.moving) drawBar(s) })
+    const onKeyUp = (e: KeyboardEvent) => nudger.release(e.keyCode)
+    document.addEventListener('keyup', onKeyUp)
+    onCleanup(() => document.removeEventListener('keyup', onKeyUp))
+
     focus(sink)
     void open(p.start)
     void findNext()
@@ -393,7 +506,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
   onCleanup(() => {
     alive = false
     subtitleJob++
-    clearTimeout(hideTimer); clearTimeout(commitTimer); clearTimeout(settleTimer)
+    nudger.drop(); clearTimeout(hideTimer); clearTimeout(settleTimer)
     const stopped = report('stop')
     engine.unload()
     if (boosted) void endHdrBoost()
@@ -406,25 +519,30 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
   const hour = new Intl.DateTimeFormat(lang() === 'zh' ? 'zh-CN' : 'en-US', { hour: 'numeric', minute: '2-digit' })
   // Worked out only while it can be seen, and written only when the minute changes.
   const endsAt = createMemo<string>((old) => ((osd() !== 'hidden' && clock()) || !old ? t('endsAt', hour.format(Date.now() + (Math.max(0, length() - at()) / real(rate())) * 1000)) : old), '')
+  /** A track of the file that was chosen by hand takes the place of one found online, also the next time. */
+  const remembers = (s: MediaStream) => keepOnline(source()!.Id, [onlineTrack(s)].filter((x) => !!x))
   const choices = (): Choice[] => {
     if (panel() === 'speed') return RATES.map((r) => ({ label: r === 1 ? t('normal') : `${r}×`, selected: r === rate(), pick: () => void changeRate(r) }))
     if (panel() === 'audio') return audios().map((x) => ({ label: x.label, detail: x.detail, selected: x.stream === audio(), pick: () => void changeAudio(x.stream, true) }))
+    if (panel() === 'online') return onlineChoices()
     return [
       { label: t('off'), selected: !subtitle(), pick: () => { updateSettings({ subtitleLang: 'off' }); void changeSubtitle(undefined, true) } },
       ...(pair() ? [{ label: t('dual'), selected: isPair(), pick: () => { updateSettings({ subtitleLang: 'dual' }); void changeSubtitle(pair()!.main, true, pair()!.second) } }] : []),
-      ...subtitles().map((x) => ({ label: x.label, detail: x.detail, selected: x.stream === subtitle() && !isPair(), pick: () => { updateSettings({ subtitleLang: trackKey(x.stream) }); void changeSubtitle(x.stream, true) } })),
+      ...subtitles().map((x) => ({ label: x.label, detail: onlineTrack(x.stream) ? `${t('online')} · ${onlineTrack(x.stream)!.found.name}` : x.detail, selected: x.stream === subtitle() && !isPair(), pick: () => { remembers(x.stream); updateSettings({ subtitleLang: trackKey(x.stream) }); void changeSubtitle(x.stream, true) } })),
+      // Few servers let their users download subtitles, so this is offered only to those with a key of their own.
+      ...(settings().subtitleKey ? [{ label: t('findOnline'), stay: true, pick: () => void look() }] : []),
     ]
   }
 
   return (
-    <div class="player" ref={root} data-scope classList={{ full: osd() === 'full', peek: osd() === 'peek', shown: shown(), near: nearEnd() }} onMouseMove={onPointer} onClick={onRootClick}>
+    <div class="player" ref={root} data-scope classList={{ full: osd() === 'full', peek: osd() === 'peek', shown: shown(), near: nearEnd(), glimpse: glimpse() }} onMouseMove={onPointer} onClick={onRootClick}>
       <video ref={video} preload="auto" />
       <div class="cover"><Img src={art.backdrop(p.item)} /></div>
       <div class="sink" ref={sink} tabIndex={-1} data-autofocus />
       <div class="lines" classList={{ two: !!lower() && !lines().some((l) => l.small) }}><For each={lines()}>{(l) => <p classList={{ small: l.small }}>{l.text}</p>}</For></div>
       <Show when={waiting() && shown()}><div class="waiting">{t('loadingSubtitles')}</div></Show>
       <Show when={busy() && !problem()}><div class="wheel" /></Show>
-      <div class="fade" />
+      <canvas class="fade" ref={shade} width="1" height="260" />
 
       <Show when={!problem()}>
         <div class="prompts" data-group="row">
@@ -442,7 +560,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
             <div class="name"><h1>{art.title(item())}</h1><Show when={second()}><p>{second()}</p></Show></div>
             <div class="buttons" data-group="row">
               <Show when={next()}><Press class="disc" label={t('nextEpisode')} onPress={playNext}><Icon name="next" /><em>{t('nextEpisode')}</em></Press></Show>
-              <Show when={subtitles().length}><Press class="disc" label={t('subtitles')} selected={!!subtitle()} onPress={() => setPanel('subtitles')}><Icon name="subtitles" /><em>{t('subtitles')}</em></Press></Show>
+              <Show when={source()}><Press class="disc" label={t('subtitles')} selected={!!subtitle()} onPress={() => setPanel('subtitles')}><Icon name="subtitles" /><em>{t('subtitles')}</em></Press></Show>
               <Show when={audios().length > 1}><Press class="disc" label={t('audio')} onPress={() => setPanel('audio')}><Icon name="audio" /><em>{t('audio')}</em></Press></Show>
               <Press class="disc" label={t('speed')} selected={rate() !== 1} onPress={() => setPanel('speed')}>
                 <Show when={rate() !== 1} fallback={<Icon name="speed" />}><b>{rate()}×</b></Show><em>{t('speed')}</em>
@@ -452,10 +570,10 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
           <div class="time" data-group="row">
             <div class="scrub" ref={scrub} tabIndex={-1} role="slider" aria-label={art.clock(at())} data-f data-first
               onClick={(e) => { const b = e.currentTarget.getBoundingClientRect(); if (length()) seekTo(((e.clientX - b.left) / b.width) * length()); poke() }}>
-              <div class="rail"><i style={{ transform: `scaleX(${fraction()})` }} /></div>
-              <div class="head-at" style={{ transform: `translateX(${fraction() * TRACK_WIDTH}px)` }}>
+              <div class="rail"><i ref={bar} /></div>
+              <div class="head-at" ref={knob}>
                 <div class="knob" />
-                <div class="when" classList={{ on: target() !== undefined }} style={{ transform: `translateX(${Math.max(60 - fraction() * TRACK_WIDTH, Math.min(0, TRACK_WIDTH - 60 - fraction() * TRACK_WIDTH))}px)` }}>{art.clock(at())}</div>
+                <div class="when" ref={when} classList={{ on: target() !== undefined }}>{art.clock(at())}</div>
               </div>
             </div>
             <div class="clocks">
@@ -466,7 +584,8 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
         </div>
       </Show>
 
-      <Show when={panel()} keyed>{(k) => <Menu title={t(k)} choices={choices()} onClose={() => { setPanel(undefined); poke() }} />}</Show>
+      {/* One menu for all: the subtitles found online take the place of those in the file. */}
+      <Show when={panel()}><Menu title={t(panel() ?? 'subtitles')} choices={panel() ? choices() : []} onClose={() => { setPanel(undefined); poke() }} /></Show>
 
       <Show when={problem()}>
         <div class="problem">
