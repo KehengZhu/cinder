@@ -2,6 +2,18 @@
 
 Versions follow [Semantic Versioning](https://semver.org/).
 
+## 0.7.0 - 2026-12-31
+
+### Added
+
+- Below a title's artwork stands its name in plain type, since the artwork is often in another language or hard to read. A title without artwork shows its name large, as before.
+- A description that is cut off ends in More. Up from Play goes to it, and OK opens all of it in a card beside it.
+- With a TMDB key, a title whose background on the server is less than 1920 pixels wide, or missing, gets a larger one from TMDB. Nothing on the server changes.
+
+### Changed
+
+- Backgrounds are sharper: they are painted at 1920 by 1080 instead of 1280 by 720.
+
 ## 0.6.0 - 2026-12-31
 
 ### Added

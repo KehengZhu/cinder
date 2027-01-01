@@ -75,7 +75,7 @@ Open Cinder and enter your server's address, your username and your password. An
 
 ### TMDB key (optional)
 
-With a free API key from [TMDB](https://www.themoviedb.org/settings/api), Cinder also shows what is popular in Chinese, Top 10 Today follows TMDB's daily ranking, and the picks made from what you watched use TMDB's recommendations instead of your server's similar titles. Enter the key in **Settings** → **TMDB API Key**. Without one, whatever needs TMDB stays hidden.
+With a free API key from [TMDB](https://www.themoviedb.org/settings/api), Cinder also shows what is popular in Chinese, Top 10 Today follows TMDB's daily ranking, and the picks made from what you watched use TMDB's recommendations instead of your server's similar titles. It also replaces backgrounds that are too small for the screen with larger ones. Enter the key in **Settings** → **TMDB API Key**. Without one, whatever needs TMDB stays hidden.
 
 ### Update
 
@@ -97,7 +97,7 @@ Cinder has no analytics, no ads and no account of its own. It talks to:
 
 - **your Emby server**, for everything about your library. The sign-in token is stored on the TV; your password is not.
 - **Cinemeta**, once a day, for the public lists behind the recommendations. The matching happens on your own server, and nothing about you or your library is sent to Cinemeta.
-- **TMDB**, only if you enter a key. Cinder sends the key and, for Because You Watched, the TMDB number of a movie or show you watched recently or have in your favorites.
+- **TMDB**, only if you enter a key. Cinder sends the key and the TMDB numbers of movies and shows: for Because You Watched, one you watched recently or have in your favorites; for larger backgrounds, those you look at whose background is too small.
 - **IMDb**, once a week on rooted TVs, to download its ratings file.
 
 ## Troubleshooting

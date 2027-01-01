@@ -1,8 +1,8 @@
-import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, Show, untrack } from 'solid-js'
+import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, onMount, Show, untrack } from 'solid-js'
 import type { Item, MediaSource } from '../api/types'
 import { range, remember, remembered, resolution, type Version } from '../api/versions'
 import { focusWhen } from '../App'
-import { isOff, onKeys } from '../nav/focus'
+import { focus, isBack, isOff, KEY, onKeys } from '../nav/focus'
 import { better } from '../player/source'
 import { languages } from '../player/subtitles'
 import { streamsOf } from '../player/tracks'
@@ -11,12 +11,52 @@ import { t } from '../state/i18n'
 import { warm } from '../ui/ahead'
 import * as art from '../ui/art'
 import { whenCalm } from '../ui/calm'
-import { Backdrop, Facts, Icon, Img, Menu, Press, Scroller, Shelf, Tabs, Title } from '../ui/kit'
+import { Backdrop, Credits, Facts, Icon, Img, Menu, Press, Scroller, Shelf, Tabs, Title } from '../ui/kit'
 
 const SUBTITLES = { dual: 'dualSubs', zh: 'zhSubs', en: 'enSubs', none: 'noSubs' } as const
 const spoken = (s: MediaSource) => languages(streamsOf(s, 'Subtitle'))
 const label = (v: Version) => [resolution(v.source), v.source && range(v.source)].filter(Boolean).join(' · ') || v.item.Name
 const VERSIONS_WAIT_MS = 1500, PARTS = 3
+
+const SCROLL_PX = 144, DIRECTORS = 2, ACTORS = 3
+
+/** The first lines of the description. When there is more, OK on them opens all of it. */
+function Story(p: { text?: string; open: boolean; onOpen: () => void }) {
+  let el!: HTMLParagraphElement
+  const text = createMemo(() => p.text), [cut, setCut] = createSignal(false)
+  createEffect(() => { text(); setCut(el.scrollHeight > el.clientHeight + 4) })
+  return (
+    <div class="story" classList={{ cut: cut(), open: p.open }} data-group="row">
+      <p class="overview" ref={el}>{text()}</p>
+      <Show when={cut()}><Press label={t('fullStory')} onPress={p.onOpen}>{t('more')}</Press></Show>
+    </div>
+  )
+}
+
+/** All of the description, in a card beside the first lines. Up and Down scroll it, OK and Back close it. */
+function FullStory(p: { item: Item; onClose: () => void }) {
+  let el!: HTMLDivElement, text!: HTMLParagraphElement
+  const before = document.activeElement as HTMLElement | null
+  const [below, setBelow] = createSignal(false)
+  const look = () => setBelow(text.scrollHeight - text.scrollTop - text.clientHeight > 4)
+  const people = (type: string, n: number) => (p.item.People ?? []).filter((x) => x.Type === type).slice(0, n)
+  onMount(() => { focus(el); look() })
+  onCleanup(onKeys((e) => {
+    if (isBack(e) || e.keyCode === KEY.ok) { if (!e.repeat) p.onClose(); return true }
+    if (e.keyCode < 37 || e.keyCode > 40) return
+    if (e.keyCode === 38 || e.keyCode === 40) text.scrollBy({ top: e.keyCode === 40 ? SCROLL_PX : -SCROLL_PX, behavior: 'smooth' })
+    return true
+  }))
+  onCleanup(() => queueMicrotask(() => { if (before?.isConnected) focus(before) }))
+  return (
+    <div class="full-story" ref={el} data-scope data-f tabIndex={-1} role="dialog" aria-label={t('fullStory')} onClick={() => p.onClose()}>
+      <h2>{art.title(p.item)}</h2>
+      <Facts item={p.item} />
+      <p class="text" classList={{ below: below() }} ref={text} onScroll={look}>{art.overview(p.item)}</p>
+      <Credits item={{ ...p.item, People: [...people('Director', DIRECTORS), ...people('Actor', ACTORS)] }} />
+    </div>
+  )
+}
 
 export default function Detail(p: { item: Item }) {
   let el!: HTMLDivElement
@@ -89,7 +129,7 @@ export default function Detail(p: { item: Item }) {
   const [parts, setParts] = createSignal(0)
   createEffect(() => { if (parts() < PARTS) onCleanup(whenCalm(() => setParts((n) => n + 1))) })
   onCleanup(onKeys((e) => { if (e.keyCode === 40 && parts() < PARTS && !isOff(el)) setParts(PARTS) }))
-  const [choosing, setChoosing] = createSignal(false)
+  const [choosing, setChoosing] = createSignal(false), [reading, setReading] = createSignal(false)
   const what = createMemo(() => (isShow ? target.latest : item()))
   const start = () => art.seconds(what()?.UserData?.PlaybackPositionTicks)
   async function play(it: Item | undefined, from: number) {
@@ -114,9 +154,9 @@ export default function Detail(p: { item: Item }) {
         <header data-anchor="9999" classList={{ gone: deep() }}>
           <Title item={item()} />
           <Facts item={item()} />
-          <p class="overview">{art.overview(item())}</p>
+          <Story text={art.overview(item())} open={reading()} onOpen={() => setReading(true)} />
           <div class="actions" data-group="row">
-            <Press class="pill main" first onPress={() => play(what(), start())}>
+            <Press class="pill main" autofocus first onPress={() => play(what(), start())}>
               <Icon name="play" />
               <span>{start() ? t('resume') : t('play')}{isShow && what() ? ` ${art.episodeTag(what()!)}` : ''}</span>
               <Show when={what() && art.progress(what()!)}><span class="left"><i style={{ transform: `scaleX(${art.progress(what()!)})` }} /></span></Show>
@@ -152,6 +192,7 @@ export default function Detail(p: { item: Item }) {
         </Show>
         <div data-anchor="500"><Shelf title={t('similar')} items={parts() > 2 ? similar() ?? [] : []} kind="poster" onPress={(i) => push({ name: 'detail', item: i })} /></div>
       </Scroller>
+      <Show when={reading()}><FullStory item={item()} onClose={() => setReading(false)} /></Show>
       <Show when={choosing()}>
         <Menu title={t('version')} onClose={() => setChoosing(false)} choices={(versions.latest ?? []).map((v) => ({
           label: label(v), selected: v === version(), pick: () => { setPicked(v.key); remember(item(), { item: v.item.Id, source: isShow ? undefined : v.source?.Id, byHand: true }) },

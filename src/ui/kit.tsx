@@ -4,9 +4,10 @@ import type { Item } from '../api/types'
 import { focus, focusFirst, isBack, isOff, KEY, move, onKeys } from '../nav/focus'
 import { t } from '../state/i18n'
 import { rating } from '../state/ratings'
+import { knownSharper, sharper } from '../state/sharper'
 import * as art from './art'
 import { calmed, moving, whenCalm } from './calm'
-import { H, paint, type Painted, W } from './painter'
+import { H, paint, type Painted, SOFT_H, SOFT_W, W } from './painter'
 
 const HOLD_MS = 550
 
@@ -193,24 +194,28 @@ export function settled<T>(value: () => T | undefined, ms: number) {
   return out
 }
 
+/** A picture narrower than this is worth replacing. A little less than the page, since servers round when they scale. */
+const WIDE_ENOUGH = W - 20
 /**
  * Full-screen artwork that cross-fades. The TV composes this page in 4K, where every see-through
  * full-screen layer costs frames. So the shading is painted into the picture and each canvas is
- * opaque: at rest one layer is drawn, during a fade two. A canvas holds nearly 4 MB, and many pages stay
+ * opaque: at rest one layer is drawn, during a fade two. A canvas holds 8 MB, and many pages stay
  * built, so the one behind is emptied after each fade. Only a page that can blur has the third.
  */
 export function Backdrop(p: { item?: Item; ambient?: boolean }) {
   const pics: HTMLCanvasElement[] = []
   let soft: HTMLCanvasElement | undefined, front = 0, shownKey = ''
   const put = (c: HTMLCanvasElement, b: ImageBitmap | null) => (c.getContext('bitmaprenderer', { alpha: false }) as ImageBitmapRenderingContext).transferFromImageBitmap(b)
-  onMount(() => createEffect(() => {
-    const it = p.item
-    if (!it) return
-    const src = art.backdrop(it, W), any = src ?? art.wide(it, W), key = any ?? 'none'
-    if (key === shownKey) return
+  // The same title often comes again with more facts. Only another picture starts over.
+  const address = createMemo(() => p.item && (art.backdrop(p.item, W) ?? art.wide(p.item, W) ?? 'none'))
+  onMount(() => createEffect(on(address, (key) => {
+    const it = untrack(() => p.item)
+    if (!it || !key || key === shownKey) return
+    const plain = !art.backdrop(it, W)
     // Another picture comes in while nothing moves. The first one is not kept waiting.
-    let ready: Painted | undefined, drop = () => {}
-    onCleanup(() => { drop(); ready?.sharp.close(); ready?.soft?.close() })
+    let gone = false, ready: Painted | undefined, drop = () => {}, stop = () => {}
+    const discard = (r?: Painted) => { r?.sharp.close(); r?.soft?.close() }
+    onCleanup(() => { gone = true; stop(); drop(); discard(ready) })
     const show = (r: Painted) => {
       ready = undefined
       shownKey = key
@@ -223,23 +228,32 @@ export function Backdrop(p: { item?: Item; ambient?: boolean }) {
         whenCalm(() => { if (pics[front] !== under) put(under, null) })
       }
     }
-    onCleanup(paint(any, !src, p.ambient !== undefined, (r) => { if (!shownKey) show(r); else { ready = r; drop = whenCalm(() => show(r)) } }))
-  }))
+    const offer = (r: Painted) => { drop(); discard(ready); if (!shownKey) show(r); else { ready = r; drop = whenCalm(() => show(r)) } }
+    const load = (src: string | undefined, blurred: boolean, got: (r: Painted) => void) => { stop = paint(src, blurred, p.ambient !== undefined, got) }
+    /** The larger picture, or what to do when it can't be had. */
+    const larger = (src: string, or: () => void) => load(src, false, (r) => { if (r.width) offer(r); else { discard(r); or() } })
+    const own = (look: boolean) => load(key === 'none' ? undefined : key, plain, (r) => {
+      offer(r)
+      if (look && (plain || r.width < WIDE_ENOUGH)) void sharper(it).then((src) => { if (src && !gone) larger(src, () => {}) })
+    })
+    const known = knownSharper(it)
+    if (known) larger(known, () => own(false)); else own(true)
+  })))
   return (
     <div class="backdrop">
       <canvas width={W} height={H} ref={(c) => pics.push(c)} /><canvas width={W} height={H} ref={(c) => pics.push(c)} />
-      <Show when={p.ambient !== undefined}><canvas width={W} height={H} ref={soft} class="soft" classList={{ on: p.ambient }} /></Show>
+      <Show when={p.ambient !== undefined}><canvas width={SOFT_W} height={SOFT_H} ref={soft} class="soft" classList={{ on: p.ambient }} /></Show>
     </div>
   )
 }
 
-/** Title artwork when the server has it, else the name set in type. */
+/** Title artwork when the server has it, with the name below it: artwork is often in another language, or hard to read. Else the name alone, set large. */
 export function Title(p: { item: Item }) {
   const [bad, setBad] = createSignal(false)
   createEffect(() => { p.item; setBad(false) })
   return (
     <Show when={!bad() && art.logo(p.item)} fallback={<h1 class="wordmark" classList={{ long: art.breadth(art.title(p.item)) > 22 }}>{art.title(p.item)}</h1>}>
-      {(src) => <img class="logo" src={src()} alt={art.title(p.item)} onError={() => setBad(true)} />}
+      {(src) => <><img class="logo" src={src()} alt="" onError={() => setBad(true)} /><h1 class="called">{art.title(p.item)}</h1></>}
     </Show>
   )
 }

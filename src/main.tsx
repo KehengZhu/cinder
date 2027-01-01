@@ -10,6 +10,7 @@ import { looksLikeKey } from './api/tmdb'
 import { bring } from './state/cache'
 import { connect, session, setSession, updateSettings, useServer } from './state/app'
 import { useCharts } from './state/recommend'
+import { KEPT } from './state/sharper'
 import { keepRatingsFresh, loadRatings } from './state/ratings'
 
 const RESTORE_MS = 400
@@ -24,7 +25,7 @@ async function start() {
   // Home and the tabs open with what they showed last.
   // A font that arrives later has the TV lay out everything again, so both parts of it are there before the first page.
   const fonts = Promise.all(['a', 'ā'].map((c) => document.fonts.load('500 28px "Inter Variable"', c)))
-  await Promise.race([Promise.all([fonts, session() && bring(['views', 'resume', 'nextUp'])]).catch(() => {}), new Promise((r) => setTimeout(r, RESTORE_MS))])
+  await Promise.race([Promise.all([fonts, session() && bring(['views', 'resume', 'nextUp', KEPT])]).catch(() => {}), new Promise((r) => setTimeout(r, RESTORE_MS))])
   setLang(lang())
   startNavigation()
   void restoreHdr()
