@@ -7,7 +7,7 @@ import { canLend, containerOf } from '../player/lend'
 import { better, sharper } from '../player/source'
 import { languages, shows } from '../player/subtitles'
 import { streamsOf } from '../player/tracks'
-import { libraryVersion, push, server, toast, touchFavorites, touchLibrary } from '../state/app'
+import { libraryVersion, push, replaceTop, server, toast, touchFavorites, touchLibrary } from '../state/app'
 import { hide, isHidden, standsFor, unhide } from '../state/home'
 import { type Key, t } from '../state/i18n'
 import { limit } from '../state/speed'
@@ -187,6 +187,14 @@ export default function Detail(p: { item: Item }) {
   onCleanup(onKeys((e) => { if (e.keyCode === 40 && parts() < PARTS && !isOff(el)) setParts(PARTS) }))
   const [choosing, setChoosing] = createSignal(false), [reading, setReading] = createSignal(false)
   const what = createMemo(() => (isShow ? target.latest : item()))
+  /** On the page of an episode, that episode, and what the page tells: what is missing there comes from the show. */
+  const episode = createMemo(() => (p.item.Type === 'Episode' ? what() ?? p.item : undefined))
+  const told = createMemo((): Item => { const i = item(), e = episode(); return e ? { ...e, Overview: art.overview(e) || art.overview(i), Genres: e.Genres?.length ? e.Genres : i.Genres, OfficialRating: e.OfficialRating ?? i.OfficialRating, People: i.People } : i })
+  /** An episode opens its own page in place of this one, so that Back leaves the show from any of them. There, OK on it plays it. */
+  const openEpisode = (e: Item) => {
+    if (episode()?.Id === e.Id) return void play(e, art.seconds(e.UserData?.PlaybackPositionTicks))
+    replaceTop({ name: 'detail', item: e })
+  }
   const start = () => art.seconds(what()?.UserData?.PlaybackPositionTicks)
 
   // An episode can have several files of its own, whichever copy of the show it is in. Lists of episodes leave them out.
@@ -239,9 +247,10 @@ export default function Detail(p: { item: Item }) {
     try { await hide(i, on); if (on) toast(t('takenOff')) } catch { toast(t('failed')) }
   }
   const flip = async (key: 'IsFavorite' | 'Played') => {
-    const was = item(), on = !was.UserData?.[key]
-    mutate({ ...was, UserData: { ...was.UserData, [key]: on } })
-    try { await (key === 'Played' ? server().setPlayed(was.Id, on) : server().setFavorite(was.Id, on)); if (key === 'IsFavorite') touchFavorites(); else touchLibrary() } catch { mutate(was); toast(t('failed')) }
+    // An episode is watched by itself. A favorite is always the show.
+    const e = key === 'Played' ? episode() : undefined, was = e ?? item(), on = !was.UserData?.[key], put = (i: Item) => (e ? tr.mutate(i) : mutate(i))
+    put({ ...was, UserData: { ...was.UserData, [key]: on } })
+    try { await (key === 'Played' ? server().setPlayed(was.Id, on) : server().setFavorite(was.Id, on)); if (key === 'IsFavorite') touchFavorites(); else touchLibrary() } catch { put(was); toast(t('failed')) }
   }
 
   return (
@@ -250,8 +259,9 @@ export default function Detail(p: { item: Item }) {
       <Scroller anchor={150} clamp onScroll={(y) => setDeep(y > 0)}>
         <header data-anchor="9999" classList={{ gone: deep() }}>
           <Title item={item()} />
-          <Facts item={item()} />
-          <Story text={art.overview(item())} open={reading()} onOpen={() => setReading(true)} />
+          <Show when={episode()}>{(e) => <p class="episode-name">{e().Name}</p>}</Show>
+          <Facts item={told()} />
+          <Story text={art.overview(told())} open={reading()} onOpen={() => setReading(true)} />
           <div class="actions" data-group="row">
             <Press class="pill main" autofocus first onPress={() => play(what(), start())}>
               <Icon name="play" />
@@ -260,9 +270,9 @@ export default function Detail(p: { item: Item }) {
             </Press>
             <Show when={start()}><Press class="disc" label={t('playFromStart')} onPress={() => play(what(), 0)}><Icon name="restart" /><em>{t('playFromStart')}</em></Press></Show>
             <Press class="disc" label={t('favorite')} selected={item().UserData?.IsFavorite} onPress={() => flip('IsFavorite')}><Icon name={item().UserData?.IsFavorite ? 'hearted' : 'heart'} /><em>{t(item().UserData?.IsFavorite ? 'favorite' : 'addFavorite')}</em></Press>
-            <Press class="disc" label={t('watched')} selected={item().UserData?.Played} onPress={() => flip('Played')}><Icon name="check" /><em>{t(item().UserData?.Played ? 'watched' : 'markWatched')}</em></Press>
+            <Press class="disc" label={t('watched')} selected={(episode() ?? item()).UserData?.Played} onPress={() => flip('Played')}><Icon name="check" /><em>{t((episode() ?? item()).UserData?.Played ? 'watched' : 'markWatched')}</em></Press>
             <Show when={going}>{(i) => <Press class="disc" label={t(isHidden(i()) ? 'putBack' : 'takeOff')} onPress={() => takeOff(i())}><Icon name={isHidden(i()) ? 'plus' : 'close'} /><em>{t(isHidden(i()) ? 'putBack' : 'takeOff')}</em></Press>}</Show>
-            <Show when={shown()}>{(v) => <Press class="pill version" label={t('version')} onPress={() => setChoosing(true)}><Icon name="layers" /><span>{several() || resolution(v().source) ? label(v()) : t('version')}</span></Press>}</Show>
+            <Show when={shown()}>{(v) => <Press class="pill version" label={t('version')} onPress={() => setChoosing(true)}><Icon name="layers" /><span>{several() || resolution(v().source) ? label(v()) : t('version')}{opens(v().source) ? '' : ` · ${t('cantOpen')}`}</span></Press>}</Show>
           </div>
         </header>
 
@@ -271,7 +281,7 @@ export default function Detail(p: { item: Item }) {
             <Show when={seasons()!.length > 1} fallback={<h2>{t('episodes')}</h2>}>
               <Tabs class="seasons" items={seasons()!} label={(s) => (s.IndexNumber ? t('season', s.IndexNumber) : s.Name)} selected={(s) => season() === s.Id} open={(s) => setSeason(s.Id)} ready={() => !episodes.loading} />
             </Show>
-            <Show when={episodes.latest}><Shelf title="" items={episodes.latest!.map((e) => ({ ...e, SeriesName: undefined }))} kind="wide" caption start={episodes.latest!.findIndex((e) => e.Id === target.latest?.Id)} onPress={(e) => play(listed(e), art.seconds(e.UserData?.PlaybackPositionTicks))} onHold={(e) => void hold(listed(e))} /></Show>
+            <Show when={episodes.latest}><Shelf title="" items={episodes.latest!.map((e) => ({ ...e, SeriesName: undefined }))} kind="wide" caption start={episodes.latest!.findIndex((e) => e.Id === target.latest?.Id)} onPress={(e) => openEpisode(listed(e))} onHold={(e) => void hold(listed(e))} /></Show>
           </section>
         </Show>
 
@@ -290,7 +300,7 @@ export default function Detail(p: { item: Item }) {
         </Show>
         <div data-anchor="500"><Shelf title={t('similar')} items={parts() > 2 ? similar() ?? [] : []} kind="poster" onPress={(i) => push({ name: 'detail', item: i })} /></div>
       </Scroller>
-      <Show when={reading()}><FullStory item={item()} onClose={() => setReading(false)} /></Show>
+      <Show when={reading()}><FullStory item={told()} onClose={() => setReading(false)} /></Show>
       <Show when={choosing()}><Menu title={versionsOf(file() && what())} onClose={() => setChoosing(false)} choices={choices()} /></Show>
       <Show when={held()} keyed>{(h) => <Menu title={versionsOf(h.e)} onClose={() => setHeld(undefined)} choices={filesAs(h.files, fileIn(h.e, h.files), all(), () => setAll(true), (v) => {
         keepFile(v); setKept((n) => n + 1)

@@ -1,3 +1,5 @@
+import { createSignal } from 'solid-js'
+
 // Luna bus access. Everything resolves to null off the TV so the app also runs in a desktop browser.
 interface Bridge { onservicecallback: (msg: string) => void; call(uri: string, payload: string): void; cancel(): void }
 declare global { interface Window { PalmServiceBridge?: new () => Bridge; webOSSystem?: { platformBack?: () => void; launchParams?: string }; PalmSystem?: { platformBack?: () => void; launchParams?: string } } }
@@ -20,6 +22,18 @@ export function luna(uri: string, params: object = {}, timeout = 4000): Promise<
     b.onservicecallback = (msg) => { try { done(JSON.parse(msg)) } catch { done(null) } }
     b.call(uri, JSON.stringify(params))
   })
+}
+
+/**
+ * Whether the TV shows Dolby Vision. Asked for at the start and whenever Cinder comes back to the front, since a rooted TV can have
+ * it turned on or off in between. A file that has nothing else is of no use without it.
+ */
+const [dolbyVision, setDolbyVision] = createSignal(false)
+export { dolbyVision }
+const DOLBY = 'tv.config.supportDolbyHDRContents'
+export async function findDolbyVision() {
+  const r = await luna('luna://com.webos.service.config/getConfigs', { configNames: [DOLBY] })
+  if (r?.returnValue) setDolbyVision((r.configs as Record<string, unknown> | undefined)?.[DOLBY] === true)
 }
 
 /** Leaves the app the way webOS expects from the first screen. */

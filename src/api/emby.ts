@@ -22,6 +22,12 @@ const NONE_OF = 20, SAME_MS = 300_000
 type Kind = 'Movie' | 'Series'
 type Numbered = Partial<Record<Kind, string | null>>
 const allNumbered = (): Record<string, Numbered> => { try { return JSON.parse(localStorage.getItem(NUMBERED_KEY) ?? '{}') } catch { return {} } }
+/**
+ * Some servers list every file of a title but always send the first, whichever is asked for. Kept for each server with the day it was
+ * found out, and looked at again after a while. True for a server that does so.
+ */
+const FIRST_KEY = 'cinder.firstOnly', FIRST_FOR_MS = 7 * 86_400_000, FIRST_ASK_MS = 8000
+const allFirst = (): Record<string, [only: boolean, at: number]> => { try { return JSON.parse(localStorage.getItem(FIRST_KEY) ?? '{}') } catch { return {} } }
 /** The part of a title that has to be played for it to count as watched. */
 const BEGUN = 0.1
 /** How long a server may take to get a subtitle, and how often it is asked whether a new one is there. */
@@ -128,7 +134,7 @@ export function createEmby(s: Session, onExpired: () => void, left: AbortSignal)
 
   // ---- Titles one by one ----
   const isMissing = (e: unknown) => e instanceof HttpError && e.status === 404
-  const alone = (id: string) => call<Item>(`${U}/Items/${id}`).catch((e): undefined => { if (!isMissing(e)) throw e })
+  const alone = (id: string) => call<Item>(`${U}/Items/${id}`).then(had).catch((e): undefined => { if (!isMissing(e)) throw e })
   /** Asks for each of these, until enough are found or there is no hope of any. A few may fail. */
   const each = async <T>(all: T[], get: (x: T) => Promise<Item | undefined>, enough = Infinity, hopeless = Infinity) => {
     const out: (Item | undefined)[] = [], errors: unknown[] = [], may = all.length / 4
@@ -188,6 +194,24 @@ export function createEmby(s: Session, onExpired: () => void, left: AbortSignal)
     return found
   }
 
+  // ---- Servers that send the first file only ----
+  let firstOnly = allFirst()[s.server], triedFiles = false
+  /** An item with the files that can be had. */
+  const had = <T extends { MediaSources?: MediaSource[] } | undefined>(i: T): T => (firstOnly?.[0] && (i?.MediaSources?.length ?? 0) > 1 ? { ...i, MediaSources: i!.MediaSources!.slice(0, 1) } : i)
+  const streamUrl: MediaServer['streamUrl'] = (itemId, src, playSessionId) => `${s.server}/emby/Videos/${itemId}/stream${q({ Static: true, MediaSourceId: src.Id, DeviceId: deviceId, PlaySessionId: playSessionId, api_key: s.token })}`
+  /** Asks for a file that is not the first, and tells by its size which one came. */
+  const tryFiles = async (itemId: string, [first, ...rest]: MediaSource[], playSessionId: string) => {
+    const other = rest.find((x) => x.Size && first.Size && x.Size !== first.Size)
+    if (!other || triedFiles || (firstOnly && Date.now() - firstOnly[1] < FIRST_FOR_MS)) return
+    // Once only, so that a server that gives no answer to go by holds up one start and not all.
+    triedFiles = true
+    const size = await fetch(streamUrl(itemId, other, playSessionId), { cache: 'no-store', headers: { Range: 'bytes=0-1' }, signal: AbortSignal.any([AbortSignal.timeout(FIRST_ASK_MS), left]) })
+      .then((r) => { void r.body?.cancel(); return Number(r.headers.get('Content-Range')?.split('/')[1]) }, () => 0)
+    if (size !== first.Size && size !== other.Size) return
+    firstOnly = [size === first.Size, Date.now()]
+    try { localStorage.setItem(FIRST_KEY, JSON.stringify({ ...allFirst(), [s.server]: firstOnly })) } catch { /* Full. It is found out again next time. */ }
+  }
+
   return {
     views: () => items(call(`${U}/Views`)),
     resume: () => titles(call(`${U}/Items/Resume${q({ Limit: 20, MediaTypes: 'Video', Recursive: true, Fields: CARD_FIELDS })}`)),
@@ -210,7 +234,7 @@ export function createEmby(s: Session, onExpired: () => void, left: AbortSignal)
     },
     byIds: async (ids) => { const by = new Map((await withIds(ids, CARD_FIELDS)).map((i) => [i.Id, i])); return ids.flatMap((id) => by.get(id) ?? []) },
     search: (term) => titles(call(`${U}/Items${q({ SearchTerm: term, IncludeItemTypes: 'Movie,Series,Episode', Recursive: true, Limit: 40, Fields: CARD_FIELDS })}`)),
-    item: (id) => call(`${U}/Items/${id}`),
+    item: (id) => call<Item>(`${U}/Items/${id}`).then(had),
     seasons: (id) => items(call(`/Shows/${id}/Seasons${q({ UserId: s.userId })}`)),
     episodes: (id, seasonId) => items(call(`/Shows/${id}/Episodes${q({ UserId: s.userId, SeasonId: seasonId, Fields: CARD_FIELDS })}`)),
     similar: (id, limit = 16) => titles(call(`/Items/${id}/Similar${q({ UserId: s.userId, Limit: limit, Fields: CARD_FIELDS })}`)),
@@ -237,7 +261,7 @@ export function createEmby(s: Session, onExpired: () => void, left: AbortSignal)
     details: (type, ids) => withIds(ids, `${CARD_FIELDS},People,${type === 'Movie' ? 'MediaSources' : 'RecursiveItemCount'}`, known),
     versions: async (item) => {
       const id = isBlind() ? undefined : providerId(item)
-      const all = id ? await items(call(`${U}/Items${q({ AnyProviderIdEquals: id, IncludeItemTypes: item.Type, Recursive: true, Limit: 12, Fields: 'ProviderIds,MediaSources,ProductionYear' })}`)) : []
+      const all = id ? await items(call(`${U}/Items${q({ AnyProviderIdEquals: id, IncludeItemTypes: item.Type, Recursive: true, Limit: 12, Fields: 'ProviderIds,MediaSources,ProductionYear' })}`)).then((l) => l.map(had)) : []
       if (item.Type === 'Movie' || item.Type === 'Series') judge(item.Type, [idsOf(item)], all)
       const found = all.filter((i) => identity(i) === identity(item))
       const copies = found.some((i) => i.Id === item.Id) ? found : [item, ...found]
@@ -253,10 +277,11 @@ export function createEmby(s: Session, onExpired: () => void, left: AbortSignal)
     setHidden: (id, on) => call(`${U}/Items/${id}/HideFromResume${q({ Hide: on })}`, 'POST'),
     playback: async (id) => {
       const r = await call<{ MediaSources: MediaSource[]; PlaySessionId: string }>(`/Items/${id}/PlaybackInfo${q({ UserId: s.userId, IsPlayback: true, AutoOpenLiveStream: false })}`, 'POST', { DeviceProfile: deviceProfile })
-      return { sources: r.MediaSources ?? [], playSessionId: r.PlaySessionId }
+      if ((r.MediaSources?.length ?? 0) > 1) await tryFiles(id, r.MediaSources, r.PlaySessionId)
+      return { sources: had(r).MediaSources ?? [], playSessionId: r.PlaySessionId }
     },
     // The server never transcodes, so the original file is always what plays.
-    streamUrl: (itemId, src, playSessionId) => `${s.server}/emby/Videos/${itemId}/stream${q({ Static: true, MediaSourceId: src.Id, DeviceId: deviceId, PlaySessionId: playSessionId, api_key: s.token })}`,
+    streamUrl,
     subtitleUrl: (itemId, sourceId, index) => `${s.server}/emby/Videos/${itemId}/${sourceId}/Subtitles/${index}/Stream.vtt${q({ api_key: s.token })}`,
     findSubtitles: async (itemId, sourceId, language) => {
       const ask = (code: string) => allowed<RemoteSubtitle[]>(`/Items/${itemId}/RemoteSearch/Subtitles/${code}${q({ MediaSourceId: sourceId })}`)

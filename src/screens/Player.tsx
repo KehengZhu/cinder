@@ -25,6 +25,8 @@ import '../styles/player.css'
 
 const HIDE_MS = 4000
 const PEEK_MS = 1500
+/** The TV passes Back on when it is let go. Controls that went away by themselves in the meantime, or just before, are what it was meant for. */
+const JUST_GONE_MS = 1500
 /** The controls are drawn for the first time once nothing has moved for so long, and then kept for so long. */
 const GLIMPSE_AFTER_MS = 200, GLIMPSE_MS = 500
 const REPORT_MS = 10_000
@@ -89,7 +91,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
   /** Where the film last started, was moved to or stopped for want of data, and how often the last happened. */
   let smoothFrom = 0, stops = 0, moved = 0
   let cues: Cue[] = [], under: Cue[] = [], drawn = '', warmed = false, nativeOn = false, subtitleJob = 0, onlineJob = 0
-  let hideTimer = 0, settleTimer = 0
+  let hideTimer = 0, settleTimer = 0, goneAt = -Infinity
   let pictures: Pictures | undefined, picturesIn!: HTMLDivElement
 
   const audios = createMemo(() => describe(source() ? streamsOf(source()!, 'Audio') : []))
@@ -463,7 +465,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
     if (osd() === 'hidden') return
     hideTimer = window.setTimeout(() => {
       if (panel() || nudger.active || (video.paused && osd() === 'full')) poke()
-      else hide()
+      else { hide(); goneAt = performance.now() }
     }, osd() === 'peek' ? PEEK_MS : HIDE_MS)
   }
 
@@ -482,7 +484,9 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
     if (isBack(e)) {
       if (e.repeat) return true
       nudger.drop()
-      if (osd() === 'hidden') pop(); else hide()
+      if (osd() !== 'hidden') hide()
+      else if (performance.now() - goneAt < JUST_GONE_MS) goneAt = -Infinity
+      else pop()
       return true
     }
     const full = osd() === 'full', loose = !root.contains(document.activeElement)

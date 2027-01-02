@@ -13,9 +13,12 @@ Versions follow [Semantic Versioning](https://semver.org/).
 - A sharp file without Chinese subtitles can take them from another version of the same title, if that is an MKV file of the same length. The version menu and the subtitle menu say so.
 - Recommendations and the rows of a library work on servers that ignore the ids they are asked for, when the numbers of their titles are made from those of TMDB.
 - Your OpenSubtitles account, for more downloads in a day than the key alone allows: `npm run opensubtitles` asks for it and sends it to the TV.
+- Dolby Vision files of profile 5 play where the TV shows Dolby Vision. Cinder asks the TV, and counts such a file as one that can't be opened only if it doesn't.
 
 ### Changed
 
+- OK on an episode opens a page of its own, with its name, description, files and Play, instead of playing it at once. OK on another episode there goes on to that one, and Back leaves the show from any of them. Mark as Watched on that page is for the episode alone, no longer for the whole show.
+- The version button says so when the TV can't open the file.
 - The version button shows for titles with a single file too, with its resolution, range and bitrate. OK on it tells the codec, size and subtitles.
 - The sharpest version plays first, not the one with the highest resolution. Cinder now weighs the picture's bitrate, codec and frame rate against its size, so a 4K file with too few bits comes after a good 1080p one. Prefer SDR Versions, and then subtitles, decide between versions that are about as sharp. A version you chose yourself stays chosen.
 - Cinder no longer reads through a library, which some servers forbid. The rows of a library come from the public lists: the server is only asked which of those titles the library has, once a day and only when you open it. Resting on a library, or on the tabs of its orders, asks for nothing. Just Added looks at the latest 50 movies and shows once a day, and the pictures of the libraries change once a week.
@@ -29,6 +32,8 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Back no longer leaves the film when the controls went away by themselves just as it was pressed. It is taken as meant for them, and pressing it again leaves.
+- Some servers list several files of a title but always send the first, whichever is chosen. Cinder finds that out the first time it matters and lists only the file that can be had, so a choice no longer leads to another file without a word. It looks again after a week.
 - Pictures no longer take many seconds on servers that pass on TMDB's under the names they have there. With a TMDB key they come straight from TMDB, or from the server when that fails. A larger background that does not come soon gives way to the server's own.
 - When the title you come back from has left the page, focus goes to the one next to it instead of the tabs at the top.
 - Home, the recommendations and the rows of a library no longer stay empty on servers that act like Emby but look up titles by id in another place.

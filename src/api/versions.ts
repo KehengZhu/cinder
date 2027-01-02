@@ -2,6 +2,7 @@
 // one title with a choice of version. Nothing changes on the server.
 import type { ProviderIds } from './charts'
 import type { Item, MediaSource } from './types'
+import { dolbyVision } from '../platform/webos'
 
 /** TMDB ids sometimes come with a slug: "171802-blade-runner-2099". Key case varies too. */
 export function ids(i: Item) {
@@ -73,7 +74,7 @@ export function resolution(s?: MediaSource): string {
 }
 /**
  * Dolby Vision profile 5, which has no picture for other screens. Some servers call it SDR. What gives it away is that
- * nothing is said about its colors: a 4K film in 10 bits that really is SDR or HDR says which. LG sets have no Dolby Vision, so they refuse it in any container.
+ * nothing is said about its colors: a 4K film in 10 bits that really is SDR or HDR says which. An LG set without Dolby Vision refuses it in any container.
  */
 function isProfile5(s?: MediaSource): boolean {
   const v = video(s)
@@ -81,7 +82,7 @@ function isProfile5(s?: MediaSource): boolean {
   return v?.Codec?.toLowerCase() === 'hevc' && /10/.test(v.Profile ?? '') && (v.Width ?? 0) >= 3000 && !v.ColorTransfer && !v.ColorPrimaries && !/hdr|hlg|dolby/i.test(`${v.VideoRange} ${v.ExtendedVideoType}`)
 }
 /** Whether the TV can open this file, as far as the server's answer tells. It opens no disc images. */
-export const opens = (s?: MediaSource) => !/iso|bdmv|dvd/i.test(s?.Container ?? '') && !isProfile5(s)
+export const opens = (s?: MediaSource) => !/iso|bdmv|dvd/i.test(s?.Container ?? '') && (dolbyVision() || !isProfile5(s))
 export function range(s?: MediaSource): 'SDR' | 'HDR' | 'Dolby Vision' {
   const v = video(s), x = `${v?.VideoRange ?? ''} ${v?.ExtendedVideoType ?? ''}`
   return /dolby/i.test(x) || isProfile5(s) ? 'Dolby Vision' : /hdr|hlg|hyper|hybrid/i.test(x) ? 'HDR' : 'SDR'

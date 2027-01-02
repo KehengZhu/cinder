@@ -5,7 +5,7 @@ import { startNavigation } from './nav/focus'
 import { restoreHdr } from './platform/hdr'
 import { endSteadyMotion } from './platform/motion'
 import { lang, setLang } from './state/i18n'
-import { onLaunch } from './platform/webos'
+import { findDolbyVision, onLaunch } from './platform/webos'
 import * as opensubtitles from './api/opensubtitles'
 import { looksLikeKey } from './api/tmdb'
 import { bring } from './state/cache'
@@ -31,6 +31,8 @@ async function start() {
   startNavigation()
   void restoreHdr()
   void endSteadyMotion()
+  void findDolbyVision()
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) void findDolbyVision() })
   loadRatings()
   keepRatingsFresh()
   onLaunch(({ signIn, tmdbKey, subtitleKey, subtitleUser, subtitlePassword }) => {
