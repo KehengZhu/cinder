@@ -1,23 +1,33 @@
 import { genresOf } from '../api/genres'
-import type { Item } from '../api/types'
-import { server } from '../state/app'
+import { isPicture, picture } from '../api/tmdb'
+import type { Item, MediaServer } from '../api/types'
+import { server, settings } from '../state/app'
 import { t } from '../state/i18n'
 
+/**
+ * Some servers hand out TMDB's pictures under the names they have there, from a place that can take many seconds for each.
+ * With a TMDB key these come straight from TMDB. The server's own address follows after a #, for when that fails.
+ */
+export const image: MediaServer['image'] = (id, kind, tag, w) => {
+  const own = server().image(id, kind, tag, w)
+  return settings().tmdbKey && isPicture(tag) ? `${picture(tag, w, kind === 'Logo' ? 'png' : 'jpg')}#${own}` : own
+}
+
 export const poster = (i: Item, w = 320) =>
-  i.Type === 'Episode' && i.SeriesId && i.SeriesPrimaryImageTag ? server().image(i.SeriesId, 'Primary', i.SeriesPrimaryImageTag, w)
-    : i.ImageTags?.Primary ? server().image(i.Id, 'Primary', i.ImageTags.Primary, w) : undefined
+  i.Type === 'Episode' && i.SeriesId && i.SeriesPrimaryImageTag ? image(i.SeriesId, 'Primary', i.SeriesPrimaryImageTag, w)
+    : i.ImageTags?.Primary ? image(i.Id, 'Primary', i.ImageTags.Primary, w) : undefined
 
 export const backdrop = (i: Item, w = 1920) =>
-  i.BackdropImageTags?.length ? server().image(i.Id, 'Backdrop', i.BackdropImageTags[0], w)
-    : i.ParentBackdropItemId && i.ParentBackdropImageTags?.length ? server().image(i.ParentBackdropItemId, 'Backdrop', i.ParentBackdropImageTags[0], w) : undefined
+  i.BackdropImageTags?.length ? image(i.Id, 'Backdrop', i.BackdropImageTags[0], w)
+    : i.ParentBackdropItemId && i.ParentBackdropImageTags?.length ? image(i.ParentBackdropItemId, 'Backdrop', i.ParentBackdropImageTags[0], w) : undefined
 
 export const wide = (i: Item, w = 560) =>
-  i.Type === 'Episode' && i.ImageTags?.Primary ? server().image(i.Id, 'Primary', i.ImageTags.Primary, w)
-    : i.ImageTags?.Thumb ? server().image(i.Id, 'Thumb', i.ImageTags.Thumb, w) : backdrop(i, w) ?? poster(i, w)
+  i.Type === 'Episode' && i.ImageTags?.Primary ? image(i.Id, 'Primary', i.ImageTags.Primary, w)
+    : i.ImageTags?.Thumb ? image(i.Id, 'Thumb', i.ImageTags.Thumb, w) : backdrop(i, w) ?? poster(i, w)
 
 export const logo = (i: Item, w = 640) =>
-  i.ImageTags?.Logo ? server().image(i.Id, 'Logo', i.ImageTags.Logo, w)
-    : i.ParentLogoItemId && i.ParentLogoImageTag ? server().image(i.ParentLogoItemId, 'Logo', i.ParentLogoImageTag, w) : undefined
+  i.ImageTags?.Logo ? image(i.Id, 'Logo', i.ImageTags.Logo, w)
+    : i.ParentLogoItemId && i.ParentLogoImageTag ? image(i.ParentLogoItemId, 'Logo', i.ParentLogoImageTag, w) : undefined
 
 export const TICKS = 10_000_000
 export const seconds = (ticks?: number) => (ticks ?? 0) / TICKS

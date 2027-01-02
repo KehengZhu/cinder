@@ -22,7 +22,7 @@ const en = {
   favorites: 'Favorites', zhSubs: 'Chinese subtitles', enSubs: 'English subtitles', dualSubs: 'Chinese and English subtitles', noSubs: 'No subtitles', pictureOnly: '{0} as pictures', lent: 'From another version', lentSubs: 'Chinese subtitles from another version', pictureSubtitles: 'These subtitles are pictures. The TV may not show them.', episodeCount: '{0} episodes', libraries: 'Libraries', dual: 'Chinese + English', loadingSubtitles: 'Loading subtitles…', back: 'Back', track: 'Track {0}', mandarin: 'Mandarin', cantonese: 'Cantonese', simplified: 'Simplified Chinese', traditional: 'Traditional Chinese', forced: 'Forced', subtitlesFailed: 'These subtitles can’t be shown', oneSubtitle: 'This server doesn’t give out the text of subtitles, so only one language can be shown',
   online: 'Online Subtitles', findOnline: 'Find Subtitles Online…', looking: 'Looking for subtitles…', noneOnline: 'No Chinese or English subtitles found', moreResults: 'More Results', downloads: '{0} downloads', trusted: 'Trusted', exactMatch: 'Made for this file',
   subtitleSetup: 'Your server doesn’t let you download subtitles', subtitleSetupHint: 'Enter a free OpenSubtitles API key in Settings to get them directly.', subtitleKeyBad: 'OpenSubtitles didn’t accept your API key', subtitleLimit: 'You’ve reached today’s OpenSubtitles download limit', subtitleDown: 'Can’t get subtitles right now. Try again later.',
-  subtitleKey: 'OpenSubtitles API Key', subtitleKeyHint: 'Optional. Finds Chinese and English subtitles online while you watch',
+  subtitleKey: 'OpenSubtitles API Key', subtitleKeyHint: 'Optional. Finds Chinese and English subtitles online while you watch', subtitleAs: 'With the account of {0}',
   active: 'Active', addServer: 'Add Server', addServerHint: 'OK switches to a saved server. Hold OK to remove it.', confirmRemove: 'Remove {0}?', remove: 'Remove', sessionExpired: 'Your sign-in to {0} ended',
 }
 export type Key = keyof typeof en
@@ -49,7 +49,7 @@ const zh: Record<Key, string> = {
   favorites: '收藏', zhSubs: '中文字幕', enSubs: '英文字幕', dualSubs: '中英字幕', noSubs: '无字幕', pictureOnly: '{0}（图片）', lent: '来自其他版本', lentSubs: '中文字幕（来自其他版本）', pictureSubtitles: '这是图片字幕，电视可能显示不出来', episodeCount: '{0} 集', libraries: '媒体库', dual: '中英双语', loadingSubtitles: '正在加载字幕…', back: '返回', track: '轨道 {0}', mandarin: '国语', cantonese: '粤语', simplified: '简体中文', traditional: '繁体中文', forced: '强制', subtitlesFailed: '无法显示此字幕',
   online: '在线字幕', findOnline: '在线查找字幕…', looking: '正在查找字幕…', noneOnline: '没有找到中文或英文字幕', moreResults: '更多结果', downloads: '{0}次下载', trusted: '可信来源', exactMatch: '与此文件完全匹配',
   oneSubtitle: '服务器不提供字幕文本，只能显示一种语言', subtitleSetup: '服务器不允许你下载字幕', subtitleSetupHint: '在设置里填写免费的 OpenSubtitles API 密钥，就能直接获取。', subtitleKeyBad: 'OpenSubtitles 不接受你的 API 密钥', subtitleLimit: '今天的 OpenSubtitles 下载次数已用完', subtitleDown: '暂时无法获取字幕，请稍后再试。',
-  subtitleKey: 'OpenSubtitles API 密钥', subtitleKeyHint: '选填，播放时可在线查找中英文字幕',
+  subtitleKey: 'OpenSubtitles API 密钥', subtitleKeyHint: '选填，播放时可在线查找中英文字幕', subtitleAs: '使用账号 {0}',
   active: '使用中', addServer: '添加服务器', addServerHint: '在已保存的服务器上按确认键切换，长按移除', confirmRemove: '移除 {0}？', remove: '移除', sessionExpired: '{0} 的登录已失效',
 }
 

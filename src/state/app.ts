@@ -8,7 +8,7 @@ import { t } from './i18n'
 const read = <T>(k: string, d: T): T => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) ?? 'null') } } catch { return d } }
 
 // Settings
-const defaults = { preferSdr: true, hdrBoost: false, autoNext: true, audioLang: '', subtitleLang: 'dual', tmdbKey: '', subtitleKey: '' }
+const defaults = { preferSdr: true, hdrBoost: false, autoNext: true, audioLang: '', subtitleLang: 'dual', tmdbKey: '', subtitleKey: '', subtitleUser: '', subtitlePassword: '' }
 export type Settings = typeof defaults
 const [settings, setSettingsSignal] = createSignal<Settings>(read('cinder.settings', defaults))
 export { settings }

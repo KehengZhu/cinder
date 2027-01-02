@@ -57,6 +57,12 @@ export async function trendingToday(key: string): Promise<Record<ChartKind, Prov
 /** What people who liked this title like too. */
 export const recommended = (kind: ChartKind, tmdbId: string, key: string) => list(`${path(kind)}/${tmdbId}/recommendations`, key, 2)
 
+const PICTURES = 'https://image.tmdb.org/t/p', SIZES = [185, 342, 500, 780, 1280], NEARLY = 0.85
+/** Whether a server's tag for a picture is the name TMDB has for it. Emby's own tags have no capitals. */
+export const isPicture = (tag: string) => /^(?=.*[A-Z])[A-Za-z0-9]{24,28}$/.test(tag)
+/** The address of a picture, in the smallest size that will do. */
+export const picture = (tag: string, width: number, type: 'jpg' | 'png') => { const w = SIZES.find((x) => x >= width * NEARLY); return `${PICTURES}/${w ? `w${w}` : 'original'}/${tag}.${type}` }
+
 /** A backdrop at least this wide and without words on it, or nothing when TMDB has none. */
 export async function backdrop(kind: ChartKind, tmdbId: string, key: string, width: number): Promise<string | undefined> {
   const r = await ask(`${path(kind)}/${tmdbId}/images`, key, { include_image_language: 'null' })
@@ -65,5 +71,5 @@ export async function backdrop(kind: ChartKind, tmdbId: string, key: string, wid
   if (!r.ok) throw new Error(`HTTP ${r.status} from TMDB`)
   // TMDB puts the best rated first.
   const best = ((await r.json()) as { backdrops?: { file_path: string; width: number; height: number; iso_639_1: string | null }[] }).backdrops?.find((b) => !b.iso_639_1 && b.width >= width && Math.abs(b.width / b.height - 16 / 9) < 0.1)
-  return best && `https://image.tmdb.org/t/p/original${best.file_path}`
+  return best && `${PICTURES}/original${best.file_path}`
 }

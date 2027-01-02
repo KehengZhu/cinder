@@ -88,11 +88,11 @@ const LATE_MS = 500
  * out, since setting text costs more than all the rest of a card.
  */
 export function Img(p: { src?: string; class?: string; alt?: string; name?: string }) {
-  const [ready, setReady] = createSignal(false), [late, setLate] = createSignal(false)
+  const [ready, setReady] = createSignal(false), [late, setLate] = createSignal(false), [failed, setFailed] = createSignal(false)
   // The same address again loads nothing again, so only another one starts over.
   const src = createMemo(() => p.src)
   createEffect(() => {
-    setReady(false); setLate(!src())
+    setReady(false); setFailed(false); setLate(!src())
     if (!src() || !p.name) return
     const timer = setTimeout(() => setLate(true), LATE_MS)
     onCleanup(() => clearTimeout(timer))
@@ -103,7 +103,7 @@ export function Img(p: { src?: string; class?: string; alt?: string; name?: stri
   return (
     <>
       <Show when={p.name && late() && !ready()}><div class="blank">{p.name}</div></Show>
-      <Show when={src()}><img class={p.class} classList={{ ready: ready() }} src={src()} alt={p.alt ?? ''} decoding="sync" draggable={false} onLoad={(e) => loaded(e.currentTarget)} onError={() => setLate(true)} /></Show>
+      <Show when={src()}><img class={p.class} classList={{ ready: ready() }} src={(failed() && src()!.split('#')[1]) || src()} alt={p.alt ?? ''} decoding="sync" draggable={false} onLoad={(e) => loaded(e.currentTarget)} onError={() => { if (!failed() && src()?.includes('#')) setFailed(true); else setLate(true) }} /></Show>
     </>
   )
 }
@@ -200,6 +200,7 @@ export function settled<T>(value: () => T | undefined, ms: number) {
 const FIRST_ART_MS = 120
 /** A picture narrower than this is worth replacing. A little less than the page, since servers round when they scale. */
 const WIDE_ENOUGH = W - 20
+const LARGER_MS = 6000
 /**
  * Full-screen artwork that cross-fades. The TV composes this page in 4K, where every see-through
  * full-screen layer costs frames. So the shading is painted into the picture and each canvas is
@@ -234,9 +235,9 @@ export function Backdrop(p: { item?: Item; ambient?: boolean; patient?: boolean 
       }
     }
     const offer = (r: Painted) => { drop(); discard(ready); if (!shownKey && !p.patient) show(r); else { ready = r; drop = whenCalm(() => show(r), shownKey ? 0 : FIRST_ART_MS) } }
-    const load = (src: string | undefined, blurred: boolean, got: (r: Painted) => void) => { stop = paint(src, blurred, p.ambient !== undefined, got) }
-    /** The larger picture, or what to do when it can't be had. */
-    const larger = (src: string, or: () => void) => load(src, false, (r) => { if (r.width) offer(r); else { discard(r); or() } })
+    const load = (src: string | undefined, blurred: boolean, got: (r: Painted) => void, patience?: number) => { stop = paint(src, blurred, p.ambient !== undefined, got, patience) }
+    /** The larger picture, or what to do when it can't be had, or not soon. */
+    const larger = (src: string, or: () => void) => load(src, false, (r) => { if (r.width) offer(r); else { discard(r); or() } }, LARGER_MS)
     const own = (look: boolean) => load(key === 'none' ? undefined : key, plain, (r) => {
       offer(r)
       if (look && (plain || r.width < WIDE_ENOUGH)) void sharper(it).then((src) => { if (src && !gone) larger(src, () => {}) })

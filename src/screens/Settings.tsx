@@ -31,10 +31,12 @@ export default function Settings(p: { onScroll?: (y: number) => void }) {
   const save = async (name: KeyName) => {
     const key = typed().trim()
     try { if (key && !await KEYS[name].accepts(key)) return toast(t(KEYS[name].bad)) } catch { return toast(t(KEYS[name].down)) }
+    // The account goes with the key.
+    if (name === 'subtitleKey' && !key) { opensubtitles.signOut(); updateSettings({ subtitleUser: '', subtitlePassword: '' }) }
     updateSettings({ [name]: key }); swap(undefined, name)
   }
   const KeyLine = (q: { name: KeyName }) => (
-    <Show when={typing() === q.name} fallback={<Line class={`${q.name}-line`} label={t(q.name)} hint={t(KEYS[q.name].hint)} value={flag(!!settings()[q.name])} onPress={() => { setTyped(settings()[q.name]); swap(q.name, q.name) }} />}>
+    <Show when={typing() === q.name} fallback={<Line class={`${q.name}-line`} label={t(q.name)} hint={q.name === 'subtitleKey' && settings().subtitleUser ? t('subtitleAs', settings().subtitleUser) : t(KEYS[q.name].hint)} value={flag(!!settings()[q.name])} onPress={() => { setTyped(settings()[q.name]); swap(q.name, q.name) }} />}>
       <Field label={t(q.name)} value={typed()} onInput={setTyped} onDone={() => void save(q.name)} />
     </Show>
   )

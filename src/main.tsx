@@ -33,9 +33,12 @@ async function start() {
   void endSteadyMotion()
   loadRatings()
   keepRatingsFresh()
-  onLaunch(({ signIn, tmdbKey, subtitleKey }) => {
+  onLaunch(({ signIn, tmdbKey, subtitleKey, subtitleUser, subtitlePassword }) => {
     if (typeof tmdbKey === 'string' && looksLikeKey(tmdbKey)) updateSettings({ tmdbKey })
-    if (typeof subtitleKey === 'string' && opensubtitles.looksLikeKey(subtitleKey)) updateSettings({ subtitleKey })
+    if (typeof subtitleKey === 'string' && opensubtitles.looksLikeKey(subtitleKey)) {
+      opensubtitles.signOut()
+      updateSettings({ subtitleKey, ...(typeof subtitleUser === 'string' && typeof subtitlePassword === 'string' && { subtitleUser, subtitlePassword }) })
+    }
     const s = signIn as { server?: unknown; user?: unknown; password?: unknown } | undefined
     if (typeof s?.server === 'string' && typeof s.user === 'string') void connect(s.server, s.user, typeof s.password === 'string' ? s.password : '')
   })

@@ -77,11 +77,12 @@ const clean = (c: Cue[]) => c.filter((x) => !AD.test(x.text))
 export function onlineCues(t: OnlineTrack, itemId: string, sourceId: string): Promise<Cue[]> {
   const { id } = t.found
   return getCues(`online:${t.from}:${id}`, async () => {
-    if (t.from === 'service') return clean(parseVtt(await fetchSubtitle(id, settings().subtitleKey)))
+    if (t.from === 'service') return clean(parseVtt(await fetchSubtitle(id, settings().subtitleKey, account())))
     const index = await server().saveSubtitle(itemId, sourceId, id)
     return clean(await readCues(server().subtitleUrl(itemId, sourceId, index)))
   })
 }
+const account = () => { const { subtitleUser: user, subtitlePassword: password } = settings(); return user ? { user, password } : undefined }
 const WHOLE = 0.7
 /** Whether the lines go on for nearly as long as the film. */
 export const isWhole = (c: Cue[], seconds: number) => c.length > 0 && (!seconds || c.at(-1)!.end > seconds * WHOLE)

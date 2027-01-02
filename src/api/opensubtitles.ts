@@ -1,16 +1,21 @@
 // OpenSubtitles.com, for users who enter a key of their own (Settings). Without one nothing here is called.
 import type { FoundSubtitle } from './types'
 
-const TIMEOUT_MS = 15_000, API = 'https://api.opensubtitles.com/api/v1'
+const TIMEOUT_MS = 15_000, API = 'https://api.opensubtitles.com/api/v1', TOKEN_KEY = 'cinder.subtitleToken', TOKEN_MS = 20 * 3_600_000
 export const looksLikeKey = (s: string) => /^[A-Za-z0-9]{32}$/.test(s)
 
 /** What a subtitle is wanted for. Parent ids are those of the show an episode belongs to. */
 export interface Wanted { imdb?: string; tmdb?: string; parentImdb?: string; parentTmdb?: string; season?: number; episode?: number }
 export class SubtitleProblem extends Error { constructor(public kind: 'key' | 'limit' | 'down') { super(kind) } }
 
+/** Someone's account there. Signed in, it allows more downloads in a day than the key alone. */
+export interface Account { user: string; password: string }
+
+const send = async (path: string, key: string, init: RequestInit = {}) => {
+  try { return await fetch(`${API}/${path}`, { ...init, headers: { Accept: 'application/json', 'Api-Key': key, ...init.headers }, signal: AbortSignal.timeout(TIMEOUT_MS) }) } catch { throw new SubtitleProblem('down') }
+}
 async function ask<T>(path: string, key: string, init: RequestInit = {}): Promise<T> {
-  let r: Response
-  try { r = await fetch(`${API}/${path}`, { ...init, headers: { Accept: 'application/json', 'Api-Key': key, ...init.headers }, signal: AbortSignal.timeout(TIMEOUT_MS) }) } catch { throw new SubtitleProblem('down') }
+  const r = await send(path, key, init)
   if (r.ok) return await r.json() as T
   throw new SubtitleProblem(r.status === 401 || r.status === 403 ? 'key' : r.status === 406 || r.status === 429 ? 'limit' : 'down')
 }
@@ -45,9 +50,36 @@ export async function findSubtitles(w: Wanted, languages: string, key: string): 
   })
 }
 
+const json = (body: unknown, token?: string): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) }, body: JSON.stringify(body) })
+/** The service asks not to send again what it turned down. */
+let refused = ''
+/** A token for this account, which is good for a day. Nothing when there is none to be had: the key alone still works. */
+async function tokenOf(a: Account, key: string): Promise<string | undefined> {
+  const who = JSON.stringify([key, a.user, a.password])
+  if (who === refused) return
+  try {
+    const kept = JSON.parse(localStorage.getItem(TOKEN_KEY) ?? 'null') as { user: string; token: string; at: number } | null
+    if (kept?.user === a.user && Date.now() - kept.at < TOKEN_MS) return kept.token
+  } catch { /* Signs in again. */ }
+  const r = await send('login', key, json({ username: a.user, password: a.password })).catch(() => undefined)
+  if (r?.status === 401) refused = who
+  if (!r?.ok) return
+  const { token } = await r.json() as { token?: string }
+  if (token) localStorage.setItem(TOKEN_KEY, JSON.stringify({ user: a.user, token, at: Date.now() }))
+  return token
+}
+export const signOut = () => localStorage.removeItem(TOKEN_KEY)
+
 /** The text of a subtitle. Each one counts toward the number the service allows in a day. */
-export async function fetchSubtitle(id: string, key: string): Promise<string> {
-  const { link } = await ask<{ link?: string }>('download', key, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file_id: Number(id), sub_format: 'srt' }) })
+export async function fetchSubtitle(id: string, key: string, account?: Account): Promise<string> {
+  const get = (token?: string) => ask<{ link?: string }>('download', key, json({ file_id: Number(id), sub_format: 'srt' }, token))
+  const token = account && await tokenOf(account, key)
+  const { link } = await get(token).catch((e) => {
+    // The token may have run out early.
+    if (!token || !(e instanceof SubtitleProblem && e.kind === 'key')) throw e
+    signOut()
+    return get()
+  })
   if (!link) throw new SubtitleProblem('down')
   let bytes: ArrayBuffer
   try { const r = await fetch(link, { signal: AbortSignal.timeout(TIMEOUT_MS) }); if (!r.ok) throw new Error(); bytes = await r.arrayBuffer() } catch { throw new SubtitleProblem('down') }

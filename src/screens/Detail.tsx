@@ -199,7 +199,10 @@ export default function Detail(p: { item: Item }) {
   const [own] = createResource(createMemo(() => (isShow ? what()?.Id : undefined)), () => filesOf(what()!).catch(() => [] as Version[]))
   const files = () => (own.loading ? [] : own.latest ?? [])
   const [kept, setKept] = createSignal(0)
-  const file = createMemo(() => { kept(); const e = what(); return e && files().length > 1 ? fileIn(e, files()) : undefined })
+  const file = createMemo(() => { kept(); const e = what(); return e && (files().length > 1 || ranked().length < 2) ? fileIn(e, files()) : undefined })
+  /** What the version button tells about. A show with one copy has no file of its own. */
+  const shown = createMemo(() => file() ?? (version()?.source && version()))
+  const several = () => ranked().length > 1 || files().length > 1
   /** What the version menu offers: qualities of a film, files of the episode that plays next, and other copies of the show. */
   const [held, setHeld] = createSignal<{ e: Item; files: Version[] }>()
   const [all, setAll] = createSignal(false)
@@ -207,7 +210,9 @@ export default function Detail(p: { item: Item }) {
   const choices = () => {
     const more = () => setAll(true)
     const copies = (list: Version[]) => (isShow ? choicesOf : (l: Version[], s: Version | undefined, pick: (v: Version) => void) => filesAs(l, s, all(), more, pick))(list, file() ? undefined : version(), (v) => { setPicked(v.key); remember(item(), { item: v.item.Id, source: isShow ? undefined : v.source?.Id, byHand: true }) })
-    return file() ? [...filesAs(files(), file(), all(), more, (v) => { keepFile(v); setKept((n) => n + 1) }), ...copies(ranked().filter((v) => v !== version()))] : copies(ranked())
+    const list = file() ? [...filesAs(files(), file(), all(), more, (v) => { keepFile(v); setKept((n) => n + 1) }), ...copies(ranked().filter((v) => v !== version()))] : copies(ranked())
+    // One alone is there to be read. OK on it is no choice, which would hold against a better file that comes later.
+    return several() ? list : list.map((c) => ({ ...c, pick: () => {} }))
   }
   const versionsOf = (e?: Item) => [t('version'), e && art.episodeTag(e)].filter(Boolean).join(' · ')
   /** The cards leave the show's name out. What is remembered of an episode goes by it. */
@@ -257,7 +262,7 @@ export default function Detail(p: { item: Item }) {
             <Press class="disc" label={t('favorite')} selected={item().UserData?.IsFavorite} onPress={() => flip('IsFavorite')}><Icon name={item().UserData?.IsFavorite ? 'hearted' : 'heart'} /><em>{t(item().UserData?.IsFavorite ? 'favorite' : 'addFavorite')}</em></Press>
             <Press class="disc" label={t('watched')} selected={item().UserData?.Played} onPress={() => flip('Played')}><Icon name="check" /><em>{t(item().UserData?.Played ? 'watched' : 'markWatched')}</em></Press>
             <Show when={going}>{(i) => <Press class="disc" label={t(isHidden(i()) ? 'putBack' : 'takeOff')} onPress={() => takeOff(i())}><Icon name={isHidden(i()) ? 'plus' : 'close'} /><em>{t(isHidden(i()) ? 'putBack' : 'takeOff')}</em></Press>}</Show>
-            <Show when={file() ?? ((versions.latest?.length ?? 0) > 1 && version())}>{(v) => <Press class="pill version" label={t('version')} onPress={() => setChoosing(true)}><Icon name="layers" /><span>{label(v())}</span></Press>}</Show>
+            <Show when={shown()}>{(v) => <Press class="pill version" label={t('version')} onPress={() => setChoosing(true)}><Icon name="layers" /><span>{several() || resolution(v().source) ? label(v()) : t('version')}</span></Press>}</Show>
           </div>
         </header>
 
@@ -276,7 +281,7 @@ export default function Detail(p: { item: Item }) {
             <div class="cast">
               <For each={item().People!.slice(0, 9)}>{(x) => (
                 <div class="person">
-                  <div class="face"><span>{x.Name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span><Img src={x.PrimaryImageTag && server().image(x.Id, 'Primary', x.PrimaryImageTag, 260)} /></div>
+                  <div class="face"><span>{x.Name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span><Img src={x.PrimaryImageTag && art.image(x.Id, 'Primary', x.PrimaryImageTag, 260)} /></div>
                   <b>{x.Name}</b><small>{x.Role || x.Type}</small>
                 </div>
               )}</For>

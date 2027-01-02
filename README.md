@@ -81,7 +81,7 @@ With a free API key from [TMDB](https://www.themoviedb.org/settings/api), Cinder
 
 ### OpenSubtitles key (optional)
 
-With an API key from [OpenSubtitles](https://www.opensubtitles.com/consumers), entered in **Settings** → **OpenSubtitles API Key**, the player's **Subtitles** menu gets **Find Subtitles Online**. It looks for Chinese and English subtitles, shows the best of each and keeps what you choose on the TV. A free key allows 5 downloads a day. A subtitle that is on the TV already does not count again.
+With an API key from [OpenSubtitles](https://www.opensubtitles.com/consumers), entered in **Settings** → **OpenSubtitles API Key**, the player's **Subtitles** menu gets **Find Subtitles Online**. It looks for Chinese and English subtitles, shows the best of each and keeps what you choose on the TV. A free key alone allows 5 downloads a day, and more with your free account: put the key in `~/.config/cinder/opensubtitles-key` on your computer and run `npm run opensubtitles`, which asks for your user name and password and sends all three to the TV. A subtitle that is on the TV already does not count again.
 
 ### Update
 
@@ -103,8 +103,8 @@ Cinder has no analytics, no ads and no account of its own. It talks to:
 
 - **your Emby server**, for everything about your library. The sign-in token is stored on the TV; your password is not.
 - **Cinemeta**, once a day, for the public lists behind the recommendations. The matching happens on your own server, and nothing about you or your library is sent to Cinemeta.
-- **TMDB**, only if you enter a key. Cinder sends the key and the TMDB numbers of movies and shows: for Because You Watched, one you watched recently or have in your favorites; for larger backgrounds, those you look at whose background is too small.
-- **OpenSubtitles**, only if you enter a key, and only when you look for subtitles or play something you chose them for. Cinder sends the key, the IMDb or TMDB number of the movie or show, and the season and episode.
+- **TMDB**, only if you enter a key. Cinder sends the key and the TMDB numbers of movies and shows: for Because You Watched, one you watched recently or have in your favorites; for larger backgrounds, those you look at whose background is too small. When your server passes on TMDB's pictures, Cinder gets them from TMDB itself.
+- **OpenSubtitles**, only if you enter a key, and only when you look for subtitles or play something you chose them for. Cinder sends the key, the IMDb or TMDB number of the movie or show, and the season and episode. If you gave it your account there, it signs in with it. That password is stored on the TV, since a sign-in lasts only a day, so use one you use nowhere else.
 - **IMDb**, once a week on rooted TVs, to download its ratings file.
 
 ## Troubleshooting

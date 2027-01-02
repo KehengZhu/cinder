@@ -8,7 +8,7 @@ export interface Painted { sharp: ImageBitmap; soft?: ImageBitmap; width: number
 
 // Runs in the worker, so it may only use what is inside it. A worker file can't be loaded from
 // file://, hence the source goes in through a blob.
-function work(W: number, H: number, SOFT_W: number, SOFT_H: number) {
+function work(W: number, H: number, SOFT_W: number, SOFT_H: number, FIRST_MS: number) {
   const BG = '11,11,13'
   type C = OffscreenCanvasRenderingContext2D
   const jobs = new Map<number, AbortController>()
@@ -23,13 +23,19 @@ function work(W: number, H: number, SOFT_W: number, SOFT_H: number) {
     x.fillStyle = `rgba(${BG},.7)`; x.fillRect(0, 0, c.width, c.height)
   }
   const wash = (x: C, g: CanvasGradient, stops: number[][]) => { for (const [at, a] of stops) g.addColorStop(at, `rgba(${BG},${a})`); x.fillStyle = g; x.fillRect(0, 0, W, H) }
-  self.onmessage = async (e: MessageEvent<{ id: number; src?: string; plain?: boolean; both?: boolean; stop?: boolean }>) => {
-    const { id, src, plain, both, stop } = e.data
+  self.onmessage = async (e: MessageEvent<{ id: number; src?: string; plain?: boolean; both?: boolean; stop?: boolean; patience?: number }>) => {
+    const { id, src, plain, both, stop, patience } = e.data
     if (stop) { jobs.get(id)?.abort(); jobs.delete(id); return }
     const ctl = new AbortController(); jobs.set(id, ctl)
     let im: ImageBitmap | undefined
-    try { if (src) { const r = await fetch(src, { signal: ctl.signal }); if (r.ok) im = await createImageBitmap(await r.blob()) } } catch { /* Plain background. */ }
-    if (ctl.signal.aborted) return
+    // What follows a # is another address of the same picture, for when the first fails or keeps it waiting.
+    const places = src ? src.split('#') : []
+    for (const [n, place] of places.entries()) {
+      const ms = n < places.length - 1 ? FIRST_MS : patience
+      try { const r = await fetch(place, { signal: ms ? AbortSignal.any([ctl.signal, AbortSignal.timeout(ms)]) : ctl.signal }); if (r.ok) im = await createImageBitmap(await r.blob()) } catch { /* Plain background. */ }
+      if (im || ctl.signal.aborted) break
+    }
+    if (ctl.signal.aborted) { im?.close(); return }
     jobs.delete(id)
     const { c, x } = page
     let soft: ImageBitmap | undefined
@@ -49,13 +55,14 @@ function work(W: number, H: number, SOFT_W: number, SOFT_H: number) {
   }
 }
 
+const FIRST_MS = 6000
 let worker: Worker | undefined, serial = 0
 const waiting = new Map<number, (p: Painted) => void>()
 
-/** Paints src, or only its blur when plain. Both adds the blur as a second picture. The returned function drops the job. */
-export function paint(src: string | undefined, plain: boolean, both: boolean, done: (p: Painted) => void): () => void {
+/** Paints src, or only its blur when plain. Both adds the blur as a second picture. Without patience it waits as long as it takes. The returned function drops the job. */
+export function paint(src: string | undefined, plain: boolean, both: boolean, done: (p: Painted) => void, patience?: number): () => void {
   if (!worker) {
-    worker = new Worker(URL.createObjectURL(new Blob([`(${work.toString()})(${W},${H},${SOFT_W},${SOFT_H})`], { type: 'text/javascript' })))
+    worker = new Worker(URL.createObjectURL(new Blob([`(${work.toString()})(${W},${H},${SOFT_W},${SOFT_H},${FIRST_MS})`], { type: 'text/javascript' })))
     worker.onmessage = (e: MessageEvent<Painted & { id: number }>) => {
       const f = waiting.get(e.data.id); waiting.delete(e.data.id)
       if (f) f(e.data); else { e.data.sharp.close(); e.data.soft?.close() }
@@ -63,6 +70,6 @@ export function paint(src: string | undefined, plain: boolean, both: boolean, do
   }
   const id = ++serial
   waiting.set(id, done)
-  worker.postMessage({ id, src, plain, both })
+  worker.postMessage({ id, src, plain, both, patience })
   return () => { if (waiting.delete(id)) worker!.postMessage({ id, stop: true }) }
 }
