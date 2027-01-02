@@ -73,6 +73,8 @@ npx -p @webos-tools/cli ares-install --device <名称> app.cinder.tv_<版本>_al
 
 打开 Cinder，输入服务器地址、用户名和密码。地址只写 `192.168.1.20` 也可以，Cinder 会自动尝试 Emby 的常用端口。
 
+要使用多台服务器或多个用户，选**设置** → **添加服务器**。在已保存的服务器上按确认键即可切换，不用再输密码；长按确认键可以移除。
+
 ### TMDB 密钥（选填）
 
 在 [TMDB](https://www.themoviedb.org/settings/api) 免费申请 API key 后，会多出华语热门，“今日热门 Top 10”会按 TMDB 每天的榜单排名，根据观看记录做的推荐也会改用 TMDB 的推荐，而不是服务器自带的相似内容。背景图太小的影片，也会换上更大的图。在**设置** → **TMDB API 密钥**里填写。不填时，需要 TMDB 的内容不会显示。

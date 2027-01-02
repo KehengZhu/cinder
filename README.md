@@ -73,6 +73,8 @@ npx -p @webos-tools/cli ares-install --device <name> app.cinder.tv_<version>_all
 
 Open Cinder and enter your server's address, your username and your password. An address like `192.168.1.20` is enough: Cinder tries the usual Emby ports.
 
+To use more than one server, or more than one user, choose **Settings** → **Add Server**. OK on a saved server switches to it without the password, and holding OK removes it.
+
 ### TMDB key (optional)
 
 With a free API key from [TMDB](https://www.themoviedb.org/settings/api), Cinder also shows what is popular in Chinese, Top 10 Today follows TMDB's daily ranking, and the picks made from what you watched use TMDB's recommendations instead of your server's similar titles. It also replaces backgrounds that are too small for the screen with larger ones. Enter the key in **Settings** → **TMDB API Key**. Without one, whatever needs TMDB stays hidden.

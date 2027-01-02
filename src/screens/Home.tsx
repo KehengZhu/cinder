@@ -1,14 +1,14 @@
-import { createEffect, createMemo, createResource, createSignal, on, untrack, useContext } from 'solid-js'
+import { createEffect, createMemo, createResource, createSignal, on, Show, untrack, useContext } from 'solid-js'
 import type { Item } from '../api/types'
 import { focusWhen } from '../App'
 import { focusFirst, forget, isOff } from '../nav/focus'
-import { libraryVersion, server, stack } from '../state/app'
+import { libraryVersion, server, stack, toast } from '../state/app'
 import { fresh, keep, recall, steady } from '../state/cache'
-import { continued, homeRows, homeVersion, isHomeFull, type Mood } from '../state/home'
+import { continued, hide, homeRows, homeVersion, isHomeFull, type Mood } from '../state/home'
 import { t, type Key } from '../state/i18n'
 import { looking, rowsVersion } from '../state/recommend'
 import * as art from '../ui/art'
-import { onLeft, Shown } from '../ui/kit'
+import { Menu, onLeft, Shown } from '../ui/kit'
 import { createRows, type Row } from '../ui/Rows'
 
 /** A list that starts as it was last shown, then refreshes: now, and whenever it is out of date while Home shows. */
@@ -37,10 +37,13 @@ export default function Home() {
   const loaded = () => !!resume.latest && !!next.latest
   const going = createMemo(() => continued(resume.latest ?? [], next.latest ?? []))
 
+  const [held, setHeld] = createSignal<Item>()
+  const takeOff = (i: Item) => hide(i, true).then(() => toast(t('takenOff')), () => toast(t('failed')))
+
   const [picks, setPicks] = createSignal(homeRows())
   const rows = createMemo<Row[]>(() => {
     if (!loaded()) return []
-    const mine: Row[] = going().length ? [{ key: CONTINUE, title: t('continueWatching'), items: going(), look: 'wide', note }] : []
+    const mine: Row[] = going().length ? [{ key: CONTINUE, title: t('continueWatching'), items: going(), look: 'wide', note, onHold: setHeld }] : []
     return mine.concat(picks().map((r): Row => {
       switch (r.key) {
         case 'forYou': return { key: r.key, title: t('forYou'), items: r.items, why }
@@ -72,6 +75,7 @@ export default function Home() {
     <div class="home" ref={el}>
       <Scene />
       <div class="popular"><Front /></div>
+      <Show when={held()} keyed>{(i) => <Menu title={art.title(i)} choices={[{ label: t('takeOff'), pick: () => void takeOff(i) }]} onClose={() => setHeld(undefined)} />}</Show>
     </div>
   )
 }

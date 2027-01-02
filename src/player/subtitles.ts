@@ -47,6 +47,12 @@ export function languages(streams: MediaStream[]): 'dual' | 'zh' | 'en' | 'none'
   return streams.some((s) => TWO_IN_ONE.test(name(s))) || (zh && en) ? 'dual' : zh ? 'zh' : en ? 'en' : 'none'
 }
 
+/** The place of a track in the menu: Simplified Chinese, other Chinese, English, then tracks of no known language and the rest. */
+export function rank(s: MediaStream): number {
+  const k = trackKey(s), n = k === 'simplified' ? 0 : chinese(s) ? (k === 'traditional' ? 2 : 1) : english(s) ? 3 : k ? 5 : 4
+  return n + (s.IsForced ? 0.5 : 0)
+}
+
 const mixed = (text: string) => { const l = text.split('\n'); return l.some((x) => CJK.test(x)) && l.some((x) => /[a-z]{2}/i.test(x) && !CJK.test(x)) }
 
 /** True when a track turns out to carry both languages itself, whatever it is called. */

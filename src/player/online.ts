@@ -5,7 +5,7 @@ import { fetchSubtitle, findSubtitles, SubtitleProblem, type Wanted } from '../a
 import type { FoundSubtitle, Item, MediaSource, MediaStream } from '../api/types'
 import { HttpError } from '../api/emby'
 import { ids } from '../api/versions'
-import { server, settings } from '../state/app'
+import { onServer, server, settings } from '../state/app'
 import { getCues, readCues } from './subtitles'
 import { parseVtt, type Cue } from './vtt'
 
@@ -93,8 +93,8 @@ const read = (): Kept => { try { return JSON.parse(localStorage.getItem(KEY) ?? 
 /** Keeps what was chosen for this file, in the order it is shown. Nothing forgets it. */
 export function keepOnline(sourceId: string, list: OnlineTrack[]) {
   const all = read()
-  delete all[sourceId]
-  if (list.length) all[sourceId] = { at: Date.now(), list: list.map(({ found, from }) => ({ found, from })) }
+  delete all[sourceId]; delete all[onServer(sourceId)]
+  if (list.length) all[onServer(sourceId)] = { at: Date.now(), list: list.map(({ found, from }) => ({ found, from })) }
   localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(Object.entries(all).sort(([, a], [, b]) => b.at - a.at).slice(0, KEEP))))
 }
-export const keptOnline = (sourceId: string) => (read()[sourceId]?.list ?? []).map((x) => asTrack(x.found, x.from))
+export const keptOnline = (sourceId: string) => ((read()[onServer(sourceId)] ?? read()[sourceId])?.list ?? []).map((x) => asTrack(x.found, x.from))

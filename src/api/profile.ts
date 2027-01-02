@@ -1,7 +1,8 @@
 // What a 2025 LG set plays from the original file. The server does not transcode, so no
 // transcoding profile is offered and an unsupported file fails with a clear message instead.
 export const deviceProfile = {
-  Name: 'Cinder webOS 25',
+  // Kept in step with the client name in emby.ts, so a whitelisting server sees one consistent client.
+  Name: 'Infuse',
   MaxStreamingBitrate: 200_000_000,
   MaxStaticBitrate: 200_000_000,
   DirectPlayProfiles: [

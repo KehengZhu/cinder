@@ -156,7 +156,7 @@ export function Shelf(p: { title: string; items: Item[]; kind: CardKind; caption
         <div class="track" data-group="row" style={{ height: `${c().h + (p.caption ? 84 : 0)}px`, transform: `translateX(${-lead() * step()}px)` }}>
           <For each={shown()}>{(it, i) => {
             const n = () => from() + i()
-            return <Card item={it} kind={p.kind} caption={p.caption} note={p.note?.(it)} rank={p.ranked ? n() + 1 : undefined} x={n() * step() + inset()} first={n() === at()} onPress={() => p.onPress(it)} onHold={p.onHold && (() => p.onHold!(it))} onFocus={() => { setAt(n()); p.onFocus?.(it) }} />
+            return <Card item={it} kind={p.kind} caption={p.caption} note={p.note?.(it)} rank={p.ranked ? n() + 1 : undefined} x={n() * step() + inset()} first={n() === Math.min(at(), items().length - 1)} onPress={() => p.onPress(it)} onHold={p.onHold && (() => p.onHold!(it))} onFocus={() => { setAt(n()); p.onFocus?.(it) }} />
           }}</For>
         </div>
       </section>
@@ -283,7 +283,8 @@ export function Credits(p: { item: Item }) {
 }
 
 /** Stay keeps the menu open, for a choice that leads to others. */
-export interface Choice { label: string; detail?: string; selected?: boolean; stay?: boolean; pick: () => void }
+/** A tag says what a choice is good for. */
+export interface Choice { label: string; tag?: string; detail?: string; selected?: boolean; stay?: boolean; pick: () => void }
 export function Menu(p: { title: string; choices: Choice[]; onClose: () => void }) {
   let el!: HTMLDivElement
   const before = document.activeElement as HTMLElement | null
@@ -299,7 +300,7 @@ export function Menu(p: { title: string; choices: Choice[]; onClose: () => void 
       <div class="list" data-group="col">
         <For each={p.choices}>{(c, i) => (
           <Press class="choice" selected={c.selected} autofocus={i() === picked()} onFocus={() => (el.querySelectorAll('.choice')[i()] as HTMLElement).scrollIntoView({ block: 'nearest', behavior: 'smooth' })} onPress={() => { c.pick(); if (!c.stay) p.onClose() }}>
-            <Icon name="check" /><div><b>{c.label}</b><Show when={c.detail}><span>{c.detail}</span></Show></div>
+            <Icon name="check" /><div><b><Show when={c.tag}><em>{c.tag}</em></Show>{c.label}</b><Show when={c.detail}><span>{c.detail}</span></Show></div>
           </Press>
         )}</For>
       </div>
@@ -309,7 +310,7 @@ export function Menu(p: { title: string; choices: Choice[]; onClose: () => void 
 
 const HEART = 'M12 20.2C5.6 15.9 3.2 12.6 3.2 9.2a4.7 4.7 0 0 1 8.8-2.3 4.7 4.7 0 0 1 8.8 2.3c0 3.4-2.4 6.7-8.8 11z'
 const PATHS = {
-  back: 'M14.5 5l-7 7 7 7', check: 'M4.5 12.5l5 5 10-11', star: 'M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.2 6.1L12 16.9 6.5 19.9l1.2-6.1L3.2 9.6l6.1-.8z', play: 'M7 4.5v15l13-7.5z', pause: 'M7 5h3.6v14H7zM13.4 5H17v14h-3.6z',
+  back: 'M14.5 5l-7 7 7 7', close: 'M6 6l12 12M18 6L6 18', check: 'M4.5 12.5l5 5 10-11', star: 'M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.2 6.1L12 16.9 6.5 19.9l1.2-6.1L3.2 9.6l6.1-.8z', play: 'M7 4.5v15l13-7.5z', pause: 'M7 5h3.6v14H7zM13.4 5H17v14h-3.6z',
   plus: 'M12 5v14M5 12h14', heart: HEART, hearted: HEART, search: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.4 15.4L20.5 20.5', restart: 'M5 12a7 7 0 1 0 2.2-5.1M5 4.5v4.2h4.2',
   speed: 'M4.6 17a8.5 8.5 0 1 1 14.8 0M12 13.5l3.6-4.4', audio: 'M4 9.5v5h3.4L12 18.5v-13L7.4 9.5zM15.3 9a4.2 4.2 0 0 1 0 6M17.9 6.4a8 8 0 0 1 0 11.2', subtitles: 'M4 5.5h16v13H4zM7 11h5M14.5 11H17M7 14.8h2.5M12 14.8h5', next: 'M5.5 5v14l10-7zM18 5v14', layers: 'M12 4l8.5 4.5L12 13 3.5 8.5zM3.5 13L12 17.5 20.5 13',
 }

@@ -2,6 +2,32 @@
 
 Versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- Remove from Continue Watching: hold OK on a card in that row, or use the new button on the title's page, which also puts it back. Your place in it is kept, and it returns once you play it again. For a show, the next episode does not take its place.
+- Several servers: **Settings** lists every server you signed in to, and OK switches to one without asking for the password again. **Add Server** signs in to another, or to the same one as someone else. Hold OK on a server to remove it. This takes the place of Sign Out.
+- Episodes with several files: the version button on a show's page lists those of the episode it plays next, and holding OK on any episode lists those of that one and plays the one you choose. A choice stays with its episode.
+
+### Changed
+
+- The sharpest version plays first, not the one with the highest resolution. Cinder now weighs the picture's bitrate, codec and frame rate against its size, so a 4K file with too few bits comes after a good 1080p one. Prefer SDR Versions, and then subtitles, decide between versions that are about as sharp. A version you chose yourself stays chosen.
+- Cinder no longer reads through a library, which some servers forbid. The rows of a library come from the public lists: the server is only asked which of those titles the library has, once a day and only when you open it. Resting on a library, or on the tabs of its orders, asks for nothing. Just Added looks at the latest 50 movies and shows once a day, and the pictures of the libraries change once a week.
+- With more than four files, the version menu first shows those that differ in what they are good for: Best for You, Sharpest and Less Data. All Versions lists the rest, and says which ones the TV cannot open or may have to stop for.
+- A file that needs more than the line to the server carries is no longer the first choice. Cinder starts from 45 Mbps and learns from what you play: a film that plays on without a stop raises it, one that stops again and again lowers it.
+- The subtitle menu lists Chinese first, then English, then the other languages. A track you chose for the file yourself comes before them all.
+- The version menu lists the best first and shows the video bitrate of each file, as does the version button. A bitrate that cannot be right, because the server has the length of the file wrong, is worked out again or left out. Files that are otherwise alike show their names.
+
+### Fixed
+
+- When the title you come back from has left the page, focus goes to the one next to it instead of the tabs at the top.
+- Home, the recommendations and the rows of a library no longer stay empty on servers that act like Emby but look up titles by id in another place.
+- A file the TV cannot open no longer comes first: disc images, and Dolby Vision files of profile 5, which some servers call SDR. When the TV refuses a file all the same, Cinder plays another version of the title.
+- Subtitles inside a file show on servers that give out no text for them: the TV then draws them itself, in one language at a time.
+- A subtitle track you choose is remembered for that very file, so one whose languages are labeled wrong needs to be put right only once. Tracks with the same name are numbered.
+- Subtitles kept on the TV are no longer mixed up between servers that use the same numbers for different files.
+
 ## 0.8.0 - 2027-01-01
 
 ### Added

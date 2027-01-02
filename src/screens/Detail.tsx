@@ -1,22 +1,68 @@
 import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, onMount, Show, untrack } from 'solid-js'
 import type { Item, MediaSource } from '../api/types'
-import { range, remember, remembered, resolution, type Version } from '../api/versions'
+import { fileBitrate, handPicked, opens, range, remember, remembered, resolution, type Version, videoBitrate } from '../api/versions'
 import { focusWhen } from '../App'
 import { focus, isBack, isOff, KEY, onKeys } from '../nav/focus'
-import { better } from '../player/source'
+import { better, sharper } from '../player/source'
 import { languages } from '../player/subtitles'
 import { streamsOf } from '../player/tracks'
 import { libraryVersion, push, server, toast, touchFavorites, touchLibrary } from '../state/app'
-import { t } from '../state/i18n'
+import { hide, isHidden, standsFor, unhide } from '../state/home'
+import { type Key, t } from '../state/i18n'
+import { limit } from '../state/speed'
 import { warm } from '../ui/ahead'
 import * as art from '../ui/art'
 import { whenCalm } from '../ui/calm'
-import { Backdrop, Credits, Facts, Icon, Img, Menu, Press, Scroller, Shelf, Tabs, Title } from '../ui/kit'
+import { Backdrop, type Choice, Credits, Facts, Icon, Img, Menu, Press, Scroller, Shelf, Tabs, Title } from '../ui/kit'
 
 const SUBTITLES = { dual: 'dualSubs', zh: 'zhSubs', en: 'enSubs', none: 'noSubs' } as const
+/** The film may know its length when the file has it wrong. */
+const mbps = (v: Version) => { const b = videoBitrate(v.source) ?? videoBitrate(v.source && { ...v.source, RunTimeTicks: v.item.RunTimeTicks }); return b && `${(b / 1e6).toFixed(1)} Mbps` }
 const spoken = (s: MediaSource) => languages(streamsOf(s, 'Subtitle'))
-const label = (v: Version) => [resolution(v.source), v.source && range(v.source)].filter(Boolean).join(' · ') || v.item.Name
+/** A server that has not looked into a file yet knows only its name. */
+const label = (v: Version) => (resolution(v.source) ? [resolution(v.source), range(v.source), v.item.Type !== 'Series' && mbps(v)].filter(Boolean).join(' · ') : (v.item.Type !== 'Series' && v.source?.Name) || v.item.Name)
+const about = (v: Version) => [
+  v.episodes && t('episodeCount', v.episodes), v.source?.MediaStreams?.find((m) => m.Type === 'Video')?.Codec?.toUpperCase(),
+  v.item.Type !== 'Series' && (v.source?.Size ?? 0) > PLACEHOLDER && `${(v.source!.Size! / 1e9).toFixed(1)} GB`, v.source?.MediaStreams?.length && t(SUBTITLES[spoken(v.source)]),
+].filter(Boolean).join(' · ')
+/** These versions as a menu shows them. Files that are alike in everything else are told apart by name. */
+const choicesOf = (list: Version[], selected: Version | undefined, pick: (v: Version) => void) => list.map((v): Choice => {
+  const same = list.some((x) => x !== v && label(x) === label(v) && about(x) === about(v))
+  return { label: label(v), detail: [about(v), same && v.source?.Name].filter(Boolean).join(' · '), selected: v === selected, pick: () => pick(v) }
+})
+/** Why a file is no first choice. */
+const against = (v: Version) => (!opens(v.source) ? t('cantOpen') : !resolution(v.source) ? t('unknownFile') : (fileBitrate(v.source) ?? 0) > limit() ? t('mayStop') : '')
+/** Whether two files are the same to someone who watches them. */
+const alike = (a: Version, b: Version) => {
+  const x = videoBitrate(a.source) ?? 0, y = videoBitrate(b.source) ?? 0
+  return resolution(a.source) === resolution(b.source) && range(a.source) === range(b.source) && spoken(a.source!) === spoken(b.source!) && Math.abs(x - y) <= ALIKE * Math.max(x, y)
+}
+/**
+ * Files for the menu, best first. A few are shown as they are. Of many it shows those that differ in what they are
+ * good for, and the one in use, and the rest on request.
+ */
+function filesAs(list: Version[], selected: Version | undefined, all: boolean, more: () => void, pick: (v: Version) => void): Choice[] {
+  const good = list.filter((v) => opens(v.source) && resolution(v.source)), best = good[0], tags = new Map<Version, Key>()
+  if (best && list.length > 1) {
+    const bits = (v: Version) => fileBitrate(v.source) ?? Infinity
+    const sharpest = [...good].sort((a, b) => sharper(a.source, b.source))[0], light = [...good].sort((a, b) => bits(a) - bits(b)).find((v) => (v.source!.MediaStreams!.find((m) => m.Type === 'Video')!.Width ?? 0) >= LEAST_WIDTH)
+    if (light && bits(light) < LIGHT * bits(best)) tags.set(light, 'lightest')
+    if (!alike(sharpest, best)) tags.set(sharpest, 'sharpest')
+    tags.set(best, 'suggested')
+  }
+  const few = all || list.length <= FEW || !best
+  const some = few ? list : list.filter((v) => tags.has(v) || v === selected)
+  const out = choicesOf(some, selected, pick).map((c, n): Choice => {
+    const v = some[n], tag = tags.get(v)
+    return { ...c, tag: tag && t(tag), detail: [against(v), c.detail].filter(Boolean).join(' · ') }
+  })
+  return few ? out : [...out, { label: t('allVersions', list.length), stay: true, pick: more }]
+}
+/** Files whose bitrates are this close look the same. The light one takes at most this part of the bits, and is no smaller than 720p. */
+const ALIKE = 0.15, LIGHT = 0.6, LEAST_WIDTH = 1200, FEW = 4
 const VERSIONS_WAIT_MS = 1500, PARTS = 3
+/** Some servers keep a file of a few bytes that only says where the film is. */
+const PLACEHOLDER = 10_000_000
 
 const SCROLL_PX = 144, DIRECTORS = 2, ACTORS = 3
 
@@ -74,11 +120,13 @@ export default function Detail(p: { item: Item }) {
   })()
   const [versions] = createResource(() => loading)
   const [picked, setPicked] = createSignal<string>()
+  /** Best first. */
+  const ranked = createMemo(() => [...(versions.latest ?? [])].sort((a, b) => (b.episodes ?? 0) - (a.episodes ?? 0) || better(a.source, b.source)))
   const version = createMemo(() => {
-    const list = versions.latest
-    if (!list?.length) return undefined
+    const list = ranked()
+    if (!list.length) return undefined
     const last = remembered(item())
-    const top = [...list].sort((a, b) => (b.episodes ?? 0) - (a.episodes ?? 0) || better(a.source, b.source))[0]
+    const top = list[0]
     const place = (v: Version) => v.item.UserData?.PlaybackPositionTicks ?? 0
     // Servers often keep one place for all copies. A copy with a place of its own goes on in that copy.
     const begun = (v: Version) => !!place(v) && place(v) !== place(top)
@@ -132,8 +180,35 @@ export default function Detail(p: { item: Item }) {
   const [choosing, setChoosing] = createSignal(false), [reading, setReading] = createSignal(false)
   const what = createMemo(() => (isShow ? target.latest : item()))
   const start = () => art.seconds(what()?.UserData?.PlaybackPositionTicks)
+
+  // An episode can have several files of its own, whichever copy of the show it is in. Lists of episodes leave them out.
+  const filesOf = async (e: Item) => ((e.MediaSources ? e : await server().item(e.Id)).MediaSources ?? []).map((source): Version => ({ key: source.Id, item: e, source })).sort((a, b) => better(a.source, b.source))
+  const fileIn = (e: Item, list: Version[]) => list.find((v) => v.key === handPicked(e)) ?? list[0]
+  const keepFile = (v: Version) => remember(v.item, { item: v.item.Id, source: v.key, byHand: true })
+  const [own] = createResource(createMemo(() => (isShow ? what()?.Id : undefined)), () => filesOf(what()!).catch(() => [] as Version[]))
+  const files = () => (own.loading ? [] : own.latest ?? [])
+  const [kept, setKept] = createSignal(0)
+  const file = createMemo(() => { kept(); const e = what(); return e && files().length > 1 ? fileIn(e, files()) : undefined })
+  /** What the version menu offers: qualities of a film, files of the episode that plays next, and other copies of the show. */
+  const [held, setHeld] = createSignal<{ e: Item; files: Version[] }>()
+  const [all, setAll] = createSignal(false)
+  createEffect(() => { if (!choosing() && !held()) setAll(false) })
+  const choices = () => {
+    const more = () => setAll(true)
+    const copies = (list: Version[]) => (isShow ? choicesOf : (l: Version[], s: Version | undefined, pick: (v: Version) => void) => filesAs(l, s, all(), more, pick))(list, file() ? undefined : version(), (v) => { setPicked(v.key); remember(item(), { item: v.item.Id, source: isShow ? undefined : v.source?.Id, byHand: true }) })
+    return file() ? [...filesAs(files(), file(), all(), more, (v) => { keepFile(v); setKept((n) => n + 1) }), ...copies(ranked().filter((v) => v !== version()))] : copies(ranked())
+  }
+  const versionsOf = (e?: Item) => [t('version'), e && art.episodeTag(e)].filter(Boolean).join(' · ')
+  /** The cards leave the show's name out. What is remembered of an episode goes by it. */
+  const listed = (e: Item) => episodes.latest?.find((x) => x.Id === e.Id) ?? e
+  // Holding OK on an episode shows its files, and plays the one chosen.
+  const hold = async (e: Item) => {
+    const from = document.activeElement
+    try { const list = await filesOf(e); if (list.length && document.activeElement === from && !isOff(el)) setHeld({ e, files: list }) } catch { toast(t('failed')) }
+  }
   async function play(it: Item | undefined, from: number) {
     if (!it) return
+    if (going) unhide(going)
     // Right after opening, the other versions may still be on their way.
     if (versions.loading) await Promise.race([loading, new Promise((r) => setTimeout(r, VERSIONS_WAIT_MS))])
     const v = version()
@@ -141,6 +216,12 @@ export default function Detail(p: { item: Item }) {
     else push({ name: 'player', item: v ? { ...it, Id: v.item.Id } : it, start: from, sourceId: v?.source?.Id })
   }
 
+  // What stands for this title on Continue Watching. The button stays while the page is open, so it can be put back.
+  const going = standsFor(p.item)
+  const takeOff = async (i: Item) => {
+    const on = !isHidden(i)
+    try { await hide(i, on); if (on) toast(t('takenOff')) } catch { toast(t('failed')) }
+  }
   const flip = async (key: 'IsFavorite' | 'Played') => {
     const was = item(), on = !was.UserData?.[key]
     mutate({ ...was, UserData: { ...was.UserData, [key]: on } })
@@ -164,7 +245,8 @@ export default function Detail(p: { item: Item }) {
             <Show when={start()}><Press class="disc" label={t('playFromStart')} onPress={() => play(what(), 0)}><Icon name="restart" /><em>{t('playFromStart')}</em></Press></Show>
             <Press class="disc" label={t('favorite')} selected={item().UserData?.IsFavorite} onPress={() => flip('IsFavorite')}><Icon name={item().UserData?.IsFavorite ? 'hearted' : 'heart'} /><em>{t(item().UserData?.IsFavorite ? 'favorite' : 'addFavorite')}</em></Press>
             <Press class="disc" label={t('watched')} selected={item().UserData?.Played} onPress={() => flip('Played')}><Icon name="check" /><em>{t(item().UserData?.Played ? 'watched' : 'markWatched')}</em></Press>
-<Show when={(versions.latest?.length ?? 0) > 1 && version()}>{(v) => <Press class="pill version" label={t('version')} onPress={() => setChoosing(true)}><Icon name="layers" /><span>{label(v())}</span></Press>}</Show>
+            <Show when={going}>{(i) => <Press class="disc" label={t(isHidden(i()) ? 'putBack' : 'takeOff')} onPress={() => takeOff(i())}><Icon name={isHidden(i()) ? 'plus' : 'close'} /><em>{t(isHidden(i()) ? 'putBack' : 'takeOff')}</em></Press>}</Show>
+            <Show when={file() ?? ((versions.latest?.length ?? 0) > 1 && version())}>{(v) => <Press class="pill version" label={t('version')} onPress={() => setChoosing(true)}><Icon name="layers" /><span>{label(v())}</span></Press>}</Show>
           </div>
         </header>
 
@@ -173,7 +255,7 @@ export default function Detail(p: { item: Item }) {
             <Show when={seasons()!.length > 1} fallback={<h2>{t('episodes')}</h2>}>
               <Tabs class="seasons" items={seasons()!} label={(s) => (s.IndexNumber ? t('season', s.IndexNumber) : s.Name)} selected={(s) => season() === s.Id} open={(s) => setSeason(s.Id)} ready={() => !episodes.loading} />
             </Show>
-            <Show when={episodes.latest}><Shelf title="" items={episodes.latest!.map((e) => ({ ...e, SeriesName: undefined }))} kind="wide" caption start={episodes.latest!.findIndex((e) => e.Id === target.latest?.Id)} onPress={(e) => play(e, art.seconds(e.UserData?.PlaybackPositionTicks))} /></Show>
+            <Show when={episodes.latest}><Shelf title="" items={episodes.latest!.map((e) => ({ ...e, SeriesName: undefined }))} kind="wide" caption start={episodes.latest!.findIndex((e) => e.Id === target.latest?.Id)} onPress={(e) => play(listed(e), art.seconds(e.UserData?.PlaybackPositionTicks))} onHold={(e) => void hold(listed(e))} /></Show>
           </section>
         </Show>
 
@@ -193,12 +275,12 @@ export default function Detail(p: { item: Item }) {
         <div data-anchor="500"><Shelf title={t('similar')} items={parts() > 2 ? similar() ?? [] : []} kind="poster" onPress={(i) => push({ name: 'detail', item: i })} /></div>
       </Scroller>
       <Show when={reading()}><FullStory item={item()} onClose={() => setReading(false)} /></Show>
-      <Show when={choosing()}>
-        <Menu title={t('version')} onClose={() => setChoosing(false)} choices={(versions.latest ?? []).map((v) => ({
-          label: label(v), selected: v === version(), pick: () => { setPicked(v.key); remember(item(), { item: v.item.Id, source: isShow ? undefined : v.source?.Id, byHand: true }) },
-          detail: [v.episodes && t('episodeCount', v.episodes), v.source?.MediaStreams?.find((m) => m.Type === 'Video')?.Codec?.toUpperCase(), !isShow && v.source?.Size && `${(v.source.Size / 1e9).toFixed(1)} GB`, v.source && t(SUBTITLES[spoken(v.source)])].filter(Boolean).join(' · '),
-        }))} />
-      </Show>
+      <Show when={choosing()}><Menu title={versionsOf(file() && what())} onClose={() => setChoosing(false)} choices={choices()} /></Show>
+      <Show when={held()} keyed>{(h) => <Menu title={versionsOf(h.e)} onClose={() => setHeld(undefined)} choices={filesAs(h.files, fileIn(h.e, h.files), all(), () => setAll(true), (v) => {
+        keepFile(v); setKept((n) => n + 1)
+        // The menu gives focus back to the card first.
+        setTimeout(() => void play(h.e, art.seconds(h.e.UserData?.PlaybackPositionTicks)))
+      })} />}</Show>
     </div>
   )
 }

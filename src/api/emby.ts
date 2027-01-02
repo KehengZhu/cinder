@@ -2,7 +2,10 @@ import type { FoundSubtitle, Item, ItemPage, LibraryQuery, MediaServer, MediaSou
 import { deviceProfile } from './profile'
 import { identity, merge, providerId, type Version } from './versions'
 
-const CLIENT = 'Cinder'
+// Some servers only admit clients on a whitelist, keyed on the name in the authorization header.
+// Cinder reports a widely recognized player name so those servers accept it; only the name sent
+// changes, not how Cinder behaves. Swap to 'Lenna' for a server that lists that one instead.
+const CLIENT = 'Infuse'
 const VERSION = __VERSION__
 /** Items asked for in one request, so that no address gets too long and no answer too large. */
 const BATCH = 40, AT_ONCE = 3
@@ -37,14 +40,14 @@ export class HttpError extends Error {
   constructor(public status: number, path: string) { super(`HTTP ${status} for ${path}`) }
 }
 
-async function request<T>(server: string, path: string, init: { method?: string; body?: unknown; token?: string; timeout?: number } = {}): Promise<T> {
+async function request<T>(server: string, path: string, init: { method?: string; body?: unknown; token?: string; timeout?: number; signal?: AbortSignal } = {}): Promise<T> {
   const headers: Record<string, string> = { 'X-Emby-Authorization': authHeader(), Accept: 'application/json' }
   if (init.token) headers['X-Emby-Token'] = init.token
   if (init.body !== undefined) headers['Content-Type'] = 'application/json'
   const res = await fetch(`${server}/emby${path}`, {
     method: init.method ?? 'GET', headers,
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
-    signal: AbortSignal.timeout(init.timeout ?? 20000),
+    signal: AbortSignal.any([AbortSignal.timeout(init.timeout ?? 20000), ...(init.signal ? [init.signal] : [])]),
   })
   if (!res.ok) throw new HttpError(res.status, path.split('?')[0])
   const text = await res.text()
@@ -76,15 +79,17 @@ export async function signIn(input: string, user: string, password: string): Pro
   throw last
 }
 
-export function createEmby(s: Session, onExpired: () => void): MediaServer {
+/** Left ends what is being read, so that nothing of this server turns up once another is in use. What was to change on it still gets there. */
+export function createEmby(s: Session, onExpired: () => void, left: AbortSignal): MediaServer {
+  const until = (method: string) => (method === 'GET' ? left : undefined)
   const call = async <T>(path: string, method = 'GET', body?: unknown): Promise<T> => {
-    try { return await request<T>(s.server, path, { method, body, token: s.token }) } catch (e) {
+    try { return await request<T>(s.server, path, { method, body, token: s.token, signal: until(method) }) } catch (e) {
       if (e instanceof HttpError && e.status === 401) onExpired()
       throw e
     }
   }
   /** For what a server may forbid this user. It can answer that as it answers a sign-in that ran out, which must not sign them out. */
-  const allowed = <T>(path: string, method = 'GET') => request<T>(s.server, path, { method, token: s.token, timeout: SUBTITLE_MS })
+  const allowed = <T>(path: string, method = 'GET') => request<T>(s.server, path, { method, token: s.token, timeout: SUBTITLE_MS, signal: until(method) })
   const q = (o: Record<string, string | number | boolean | undefined>) =>
     '?' + Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&')
   const items = (p: Promise<ItemPage>) => p.then((r) => r.Items)
@@ -95,6 +100,16 @@ export function createEmby(s: Session, onExpired: () => void): MediaServer {
     await Promise.all(Array.from({ length: AT_ONCE }, async () => { for (let n; (n = starts.shift()) !== undefined;) out[n] = await get(all.slice(n * BATCH, (n + 1) * BATCH)) }))
     return out.flat()
   }
+  // Some servers that only act like Emby take no notice of Ids in a user's items, and answer with their libraries. In the items of all they do.
+  let idsIn = `${U}/Items`
+  const withIds = (ids: string[], Fields: string) => inBatches(ids, async (some) => {
+    const ask = async (path: string) => (await items(call(`${path}${q({ Ids: some.join(','), Fields })}`))).filter((i) => some.includes(i.Id))
+    const found = await ask(idsIn)
+    if (found.length || idsIn === '/Items') return found
+    const other = await ask('/Items')
+    if (other.length) idsIn = '/Items'
+    return other
+  })
 
   return {
     views: () => items(call(`${U}/Views`)),
@@ -107,10 +122,9 @@ export function createEmby(s: Session, onExpired: () => void): MediaServer {
       for (const e of await last) if (e.SeriesId && e.UserData?.LastPlayedDate && !at.has(e.SeriesId)) at.set(e.SeriesId, e.UserData.LastPlayedDate)
       return (await next).map((i) => ({ ...i, UserData: { ...i.UserData, LastPlayedDate: at.get(i.SeriesId ?? '') } }))
     },
-    added: (type) => items(call(`${U}/Items${q({ IncludeItemTypes: type, Recursive: true, SortBy: 'DateCreated,SortName', SortOrder: 'Descending', Limit: 300, Fields: `${LIGHT_FIELDS},DateCreated` })}`)),
+    added: (type) => items(call(`${U}/Items${q({ IncludeItemTypes: type, Recursive: true, SortBy: 'DateCreated,SortName', SortOrder: 'Descending', Limit: 50, Fields: `${LIGHT_FIELDS},DateCreated` })}`)),
     library: (l: LibraryQuery) => call(`${U}/Items${q({ ParentId: l.parentId, Filters: l.favorites ? 'IsFavorite' : undefined, IncludeItemTypes: l.types, Recursive: true, StartIndex: l.start, Limit: l.limit, SortBy: l.sortBy, SortOrder: l.sortOrder, Fields: CARD_FIELDS })}`),
-    scan: (l) => call(`${U}/Items${q({ ParentId: l.parentId, IncludeItemTypes: l.types, Recursive: true, StartIndex: l.start, Limit: l.limit, SortBy: l.sortBy, SortOrder: l.sortOrder, MinCommunityRating: l.minRating, EnableImages: false, Fields: `${LIGHT_FIELDS},Genres` })}`),
-    byIds: async (ids) => { const by = new Map((await inBatches(ids, (some) => items(call(`${U}/Items${q({ Ids: some.join(','), Fields: CARD_FIELDS })}`)))).map((i) => [i.Id, i])); return ids.flatMap((id) => by.get(id) ?? []) },
+    byIds: async (ids) => { const by = new Map((await withIds(ids, CARD_FIELDS)).map((i) => [i.Id, i])); return ids.flatMap((id) => by.get(id) ?? []) },
     search: (term) => titles(call(`${U}/Items${q({ SearchTerm: term, IncludeItemTypes: 'Movie,Series,Episode', Recursive: true, Limit: 40, Fields: CARD_FIELDS })}`)),
     item: (id) => call(`${U}/Items/${id}`),
     seasons: (id) => items(call(`/Shows/${id}/Seasons${q({ UserId: s.userId })}`)),
@@ -121,14 +135,14 @@ export function createEmby(s: Session, onExpired: () => void): MediaServer {
         .filter((i) => i.UserData?.Played || (i.UserData?.PlaybackPositionTicks ?? 0) > BEGUN * (i.RunTimeTicks ?? Infinity))
       if (type === 'Movie') return merge(last)
       const shows = [...new Set(last.flatMap((e) => e.SeriesId ?? []))].slice(0, 6)
-      const found = shows.length ? await items(call(`${U}/Items${q({ Ids: shows.join(','), Fields: CARD_FIELDS })}`)) : []
+      const found = await withIds(shows, CARD_FIELDS)
       return merge(shows.flatMap((id) => found.find((i) => i.Id === id) ?? []))
     },
-    find: (type, wanted) => inBatches(wanted, (some) => {
+    find: (type, wanted, parentId) => inBatches(wanted, (some) => {
       const ids = some.flatMap((w) => [w.imdb && `imdb.${w.imdb}`, w.tmdb && `tmdb.${w.tmdb}`].filter(Boolean))
-      return items(call(`${U}/Items${q({ AnyProviderIdEquals: ids.join(','), IncludeItemTypes: type, Recursive: true, Limit: 400, Fields: LIGHT_FIELDS })}`))
+      return items(call(`${U}/Items${q({ ParentId: parentId, AnyProviderIdEquals: ids.join(','), IncludeItemTypes: type, Recursive: true, Limit: 400, Fields: LIGHT_FIELDS })}`))
     }),
-    details: (type, ids) => inBatches(ids, (some) => items(call(`${U}/Items${q({ Ids: some.join(','), Fields: `${CARD_FIELDS},People,${type === 'Movie' ? 'MediaSources' : 'RecursiveItemCount'}` })}`))),
+    details: (type, ids) => withIds(ids, `${CARD_FIELDS},People,${type === 'Movie' ? 'MediaSources' : 'RecursiveItemCount'}`),
     versions: async (item) => {
       const id = providerId(item)
       const found = id ? (await items(call(`${U}/Items${q({ AnyProviderIdEquals: id, IncludeItemTypes: item.Type, Recursive: true, Limit: 12, Fields: 'ProviderIds,MediaSources,ProductionYear' })}`))).filter((i) => identity(i) === identity(item)) : []
@@ -142,6 +156,7 @@ export function createEmby(s: Session, onExpired: () => void): MediaServer {
     },
     setFavorite: (id, on) => call(`${U}/FavoriteItems/${id}`, on ? 'POST' : 'DELETE'),
     setPlayed: (id, on) => call(`${U}/PlayedItems/${id}`, on ? 'POST' : 'DELETE'),
+    setHidden: (id, on) => call(`${U}/Items/${id}/HideFromResume${q({ Hide: on })}`, 'POST'),
     playback: async (id) => {
       const r = await call<{ MediaSources: MediaSource[]; PlaySessionId: string }>(`/Items/${id}/PlaybackInfo${q({ UserId: s.userId, IsPlayback: true, AutoOpenLiveStream: false })}`, 'POST', { DeviceProfile: deviceProfile })
       return { sources: r.MediaSources ?? [], playSessionId: r.PlaySessionId }

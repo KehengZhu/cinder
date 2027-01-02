@@ -24,7 +24,9 @@ export const confirm = (key: string) => { const e = kept.get(key); if (e) e.at =
 export const holds = (key: string) => (kept.get(key)?.at ?? 0) > outdated
 export const fresh = (key: string, ms = FRESH_MS) => holds(key) && Date.now() - kept.get(key)!.at < ms
 export const outdateAll = () => { outdated = Date.now(); localStorage.setItem(OUTDATED, String(outdated)) }
+let era = 0
 export function forgetAll() {
+  era++
   kept.clear(); toWrite.clear()
   void store('readwrite', (s) => s.clear())
 }
@@ -60,8 +62,8 @@ function writeSoon() {
 }
 /** Gets these from the TV's storage unless they are in memory already. */
 export async function bring(keys: string[]): Promise<void> {
-  const some = keys.filter((k) => !kept.has(k))
-  if (some.length) await store('readonly', (s) => { for (const k of some) { const q = s.get(k); q.onsuccess = () => { if (q.result && !kept.has(k)) use(k, q.result as Entry) } } })
+  const some = keys.filter((k) => !kept.has(k)), now = era
+  if (some.length) await store('readonly', (s) => { for (const k of some) { const q = s.get(k); q.onsuccess = () => { if (q.result && now === era && !kept.has(k)) use(k, q.result as Entry) } } })
 }
 
 /** Removes from the TV what is old or beyond the limit, such as pages of libraries that are gone. It reads only names and dates. */

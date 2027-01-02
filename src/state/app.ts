@@ -3,6 +3,7 @@ import { isOff, recover } from '../nav/focus'
 import type { Item, MediaServer, Session } from '../api/types'
 import { createEmby, HttpError, signIn } from '../api/emby'
 import { forgetAll, outdateAll } from './cache'
+import { t } from './i18n'
 
 const read = <T>(k: string, d: T): T => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) ?? 'null') } } catch { return d } }
 
@@ -17,20 +18,48 @@ export function updateSettings(p: Partial<Settings>) {
   setSettingsSignal(next)
 }
 
-// Session
-const stored = localStorage.getItem('cinder.session')
-const [session, setSessionSignal] = createSignal<Session | null>(stored ? JSON.parse(stored) : null)
-export { session }
-let client: MediaServer | null = null
-export function useServer(s: MediaServer) { client = s }
+// Servers. Several are kept signed in and one of them is in use. The same user on the same server is one entry:
+// signing in again only renews its token.
+const parse = (k: string): unknown => { try { return JSON.parse(localStorage.getItem(k) ?? 'null') } catch { return null } }
+const withServer = (l: Session[], s: Session) => { const i = l.findIndex((x) => x.server === s.server && x.userId === s.userId); return i < 0 ? [...l, s] : l.with(i, s) }
+// The demo library has no address, and is not there the next time. The server in use counts even when the list lacks
+// it: versions up to 0.8 kept only that one.
+const last = parse('cinder.session') as Session | null, inUse = last?.server ? last : null
+const listed = parse('cinder.servers'), kept = Array.isArray(listed) ? (listed as Session[]).filter((s) => s?.server) : []
+const [servers, setServersSignal] = createSignal<Session[]>(inUse ? withServer(kept, inUse) : kept)
+const [session, setSessionSignal] = createSignal<Session | null>(inUse ?? kept[0] ?? null)
+export { servers, session }
+function saveServers(l: Session[]) { localStorage.setItem('cinder.servers', JSON.stringify(l)); setServersSignal(l) }
+
+let client: MediaServer | null = null, demo: MediaServer | undefined
+/** Ends what is still being read from the server in use. */
+let leaving = new AbortController()
+/** Answers for the demo library. */
+export function useServer(s: MediaServer) { demo = s }
+/** Goes over to this server, which needs no password once it is saved, or to the sign-in screen. */
 export function setSession(s: Session | null) {
-  if (s) localStorage.setItem('cinder.session', JSON.stringify(s))
-  else localStorage.removeItem('cinder.session')
+  // A film that plays still tells the server it came from where it stopped.
+  setStack([])
+  if (s) { saveServers(withServer(servers(), s)); localStorage.setItem('cinder.session', JSON.stringify(s)) } else localStorage.removeItem('cinder.session')
+  leaving.abort(); leaving = new AbortController()
   client = null
   forgetAll()
-  setStack([])
   setSessionSignal(s)
 }
+/** Forgets a saved server. When it is the one in use, the first of the others takes its place. */
+export function removeServer(s: Session) {
+  saveServers(servers().filter((x) => x !== s))
+  if (session() === s) setSession(servers()[0] ?? null)
+}
+/** A sign-in that ran out takes only its own server away. Many requests say so at once, and some only when another server is in use. */
+function expired(s: Session) {
+  if (!servers().includes(s)) return
+  localStorage.setItem(LAST_SERVER, s.server)
+  toast(t('sessionExpired', s.serverName)); removeServer(s)
+}
+export const server = (): MediaServer => (client ??= (() => { const s = session()!; return !s.server && demo ? demo : createEmby(s, () => expired(s), leaving.signal) })())
+/** Ids are only unique within one server. */
+export const onServer = (id: string) => `${session()?.server}|${id}`
 
 export const LAST_SERVER = 'cinder.lastServer'
 export type SignInProblem = 'badLogin' | 'noServer'
@@ -38,24 +67,27 @@ const [signingIn, setSigningIn] = createSignal(false)
 const [signInProblem, setSignInProblem] = createSignal<SignInProblem>()
 export { signingIn, signInProblem }
 
+let attempt = 0
 /** The one way in, for the sign-in screen and for `npm run server`. */
 export async function connect(host: string, user: string, password: string) {
   if (signingIn() || !host.trim()) return
+  const mine = ++attempt
   setSigningIn(true); setSignInProblem(undefined)
   try {
     const s = await signIn(host, user.trim(), password)
+    if (mine !== attempt) return
     localStorage.setItem(LAST_SERVER, s.server)
     setSession(s)
   } catch (e) {
-    setSignInProblem(e instanceof HttpError && (e.status === 401 || e.status === 403) ? 'badLogin' : 'noServer')
-  } finally { setSigningIn(false) }
+    if (mine === attempt) setSignInProblem(e instanceof HttpError && (e.status === 401 || e.status === 403) ? 'badLogin' : 'noServer')
+  } finally { if (mine === attempt) setSigningIn(false) }
 }
-
-export const server = (): MediaServer => (client ??= createEmby(session()!, () => setSession(null)))
+/** A sign-in that is under way no longer counts. */
+export function cancelSignIn() { attempt++; setSigningIn(false); setSignInProblem(undefined) }
 
 // Screens above the tabs. Lower ones stay mounted so Back returns to exactly where the user was.
-export type Screen = { key: number; from: Element | null } & ({ name: 'detail'; item: Item } | { name: 'library'; view: Item; among: Item[] } | { name: 'player'; item: Item; start: number; sourceId?: string })
-type NewScreen = { name: 'detail'; item: Item } | { name: 'library'; view: Item; among: Item[] } | { name: 'player'; item: Item; start: number; sourceId?: string }
+export type Screen = { key: number; from: Element | null } & ({ name: 'signIn' } | { name: 'detail'; item: Item } | { name: 'library'; view: Item; among: Item[] } | { name: 'player'; item: Item; start: number; sourceId?: string })
+type NewScreen = { name: 'signIn' } | { name: 'detail'; item: Item } | { name: 'library'; view: Item; among: Item[] } | { name: 'player'; item: Item; start: number; sourceId?: string }
 const [stack, setStack] = createSignal<Screen[]>([])
 export { stack }
 let serial = 0

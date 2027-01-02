@@ -6,19 +6,20 @@ import { certificate, genresOf, type GenreName } from '../api/genres'
 import type { Item } from '../api/types'
 import { identity, merge } from '../api/versions'
 import { server, session, settings } from './app'
-import { steady } from './cache'
+import { outdateAll, recall, steady } from './cache'
 import { rating, ratingsIn, wellKnown } from './ratings'
 import { candidates, day, describe, ENOUGH, isFull, looking, placeOnLists, pool, read, SHOWN, today, user, write } from './recommend'
 
 const KEY = 'cinder.home', KINDS: ChartKind[] = ['Movie', 'Series']
-const SEEDS = 3, LIKED_SEEDS = 2, FEW = 5, WORTH = 7, PASSABLE = 6, RECENT = 2 * 365 * 86_400_000, ADDED_AGAIN = 6 * 3_600_000
+const SEEDS = 3, LIKED_SEEDS = 2, FEW = 5, WORTH = 7, PASSABLE = 6, RECENT = 2 * 365 * 86_400_000, ADDED_AGAIN = 86_400_000
 interface Kept { user: string; seeds: string; newAt: number; forYou: Item[]; added: Item[]; saved: Item[] }
 
 let kept: Kept | undefined
 const [version, setVersion] = createSignal(0)
 export { version as homeVersion }
 const load = () => { if (kept?.user !== user()) { const k = read<Kept>(KEY); kept = k?.user === user() ? k : undefined } return kept }
-function save(part: Partial<Kept>) {
+function save(who: string, part: Partial<Kept>) {
+  if (who !== user()) return
   const old = load(), now: Kept = { user: user(), seeds: '', newAt: 0, forYou: [], added: [], saved: [], ...old, ...part }
   for (const k of ['forYou', 'added', 'saved'] as const) if (old && part[k]) now[k] = steady(old[k], part[k])
   if (old && (Object.keys(now) as (keyof Kept)[]).every((k) => now[k] === old[k])) return
@@ -41,17 +42,18 @@ async function shownAs(list: Item[], copies: Item[]): Promise<Item[]> {
 
 /** What was added lately in all libraries and many people know: what is new and good, or, with too little of that, whatever its age and rating. */
 async function added() {
+  const who = user()
   const all = (await Promise.all(KINDS.map((k) => server().added(k)))).flat().sort((a, b) => Date.parse(b.DateCreated ?? '') - Date.parse(a.DateCreated ?? ''))
   const taken = new Set([...load()?.forYou ?? [], ...today()].map(identity)), listed = placeOnLists()
   const known = merge(all).filter((i) => !begun(i) && !taken.has(identity(i)) && (wellKnown(i) || listed(i) !== undefined))
   const good = known.filter((i) => { const age = Date.now() - Date.parse(i.PremiereDate ?? ''); return age >= 0 && age < RECENT && (rating(i) ?? 0) >= WORTH })
   const list = good.length >= ENOUGH ? good : known
-  save({ added: list.length < ENOUGH ? [] : await shownAs(list.slice(0, SHOWN), all), newAt: Date.now() })
+  save(who, { added: list.length < ENOUGH ? [] : await shownAs(list.slice(0, SHOWN), all), newAt: Date.now() })
 }
 
 /** What goes with several of the titles last watched, and with some favorites, each with its reason. */
 async function forYou(liked: Item[]) {
-  const played = await Promise.all(KINDS.map((k) => server().played(k)))
+  const who = user(), played = await Promise.all(KINDS.map((k) => server().played(k)))
   const watched = new Set([...played.flat(), ...liked].map(identity))
   const seeds = merge([...inTurn(played.map((l) => l.slice(0, SEEDS))), ...liked.slice(0, LIKED_SEEDS)])
   const key = [day(), !!settings().tmdbKey, ...seeds.map(identity)].join('|')
@@ -67,12 +69,15 @@ async function forYou(liked: Item[]) {
   const list = inTurn(lists).slice(0, SHOWN)
   // Nothing at all for titles that were watched means the server did not answer.
   if (seeds.length && !list.length) return
-  save({ seeds: key, forYou: list.length < ENOUGH ? [] : (await shownAs(list, copies)).map((i) => ({ ...i, Why: why.get(identity(i)) })) })
+  save(who, { seeds: key, forYou: list.length < ENOUGH ? [] : (await shownAs(list, copies)).map((i) => ({ ...i, Why: why.get(identity(i)) })) })
 }
 
-let running: Promise<void> | undefined
+let running: Promise<void> | undefined, runningFor = ''
 /** Looks at each row again if it is due. One that fails stays as it was. */
 export function refreshHome(): Promise<void> {
+  // One for the server that was just left does nothing for this one, so another follows it.
+  if (running && runningFor !== user()) return running.then(refreshHome)
+  runningFor = user()
   return (running ??= (async () => {
     if (!session()) return
     await ratingsIn
@@ -81,7 +86,7 @@ export function refreshHome(): Promise<void> {
     await quietly(async () => {
       liked = merge((await server().library({ favorites: true, types: 'Movie,Series', start: 0, limit: 60, sortBy: 'DateCreated,SortName', sortOrder: 'Descending' })).Items)
       const waiting = liked.filter((i) => !begun(i)).slice(0, SHOWN)
-      if (same()) save({ saved: waiting.length < FEW ? [] : await shownAs(waiting, []) })
+      if (same()) save(who, { saved: waiting.length < FEW ? [] : await shownAs(waiting, []) })
     })
     await quietly(() => forYou(liked))
     // This one needs the popular lists, so the very first time it waits for them.
@@ -111,13 +116,43 @@ function moods() {
   return (Object.entries(MOODS) as [Mood, Fits][]).map(([key, fits]) => ({ key, items: all.filter((x) => fits(x.g, x.i)).slice(0, SHOWN).map((x) => x.i) })).filter((m) => m.items.length >= ENOUGH)
 }
 
+// ---- Continue Watching ----
+const when = (i: Item) => Date.parse(i.UserData?.LastPlayedDate ?? '') || 0
+/** Copies of one title do not always have the same provider ids, so its name counts too. */
+const names = (i: Item) => (i.SeriesName || i.Type === 'Series' ? [`Series:${i.SeriesName ?? i.Name}`] : [identity(i), `${i.Type}:${i.Name}|${i.ProductionYear}`])
+
+// The server hides one file only: the next episode, or another copy, would take its place. So the whole title is
+// left out here as well, until it has been played after the time noted with it.
+const HIDDEN = 'cinder.hidden', HIDDEN_MOST = 300
+interface Hidden { user: string; titles: [name: string, played: number][] }
+const [hidden, setHidden] = createSignal([read<Hidden | Hidden[]>(HIDDEN) ?? []].flat())
+const hiddenTitles = () => new Map(hidden().find((h) => h.user === user())?.titles)
+export const isHidden = (i: Item) => { const h = hiddenTitles(); return names(i).some((x) => when(i) <= (h.get(x) ?? -1)) }
+function note(i: Item, on: boolean) {
+  const h = hiddenTitles()
+  for (const x of names(i)) { h.delete(x); if (on) h.set(x, when(i)) }
+  const now: Hidden[] = [...hidden().filter((x) => x.user !== user()), { user: user(), titles: [...h].slice(-HIDDEN_MOST) }]
+  write(HIDDEN, now); setHidden(now)
+}
+/** Takes a title off Continue Watching, or puts it back. It is the film or episode that stands for it there. */
+export async function hide(i: Item, on: boolean): Promise<void> {
+  note(i, on)
+  try { await server().setHidden(i.Id, on) } catch (e) { note(i, !on); throw e }
+  // The server may have left it out of its list meanwhile.
+  if (!on) outdateAll()
+}
+/** Says that a title is played, which puts it back. */
+export const unhide = (i: Item) => { if (isHidden(i)) note(i, false) }
+
 /** What is under way and what comes next in the shows being watched, last watched first and each title once. */
-export function continued(resume: Item[], next: Item[]): Item[] {
-  const when = (i: Item) => Date.parse(i.UserData?.LastPlayedDate ?? '') || 0
-  // Copies of one title do not always have the same provider ids, so its name counts too.
-  const seen = new Set<string>(), names = (i: Item) => (i.SeriesName ? [`Series:${i.SeriesName}`] : [identity(i), `${i.Type}:${i.Name}|${i.ProductionYear}`])
+function underWay(resume: Item[], next: Item[]): Item[] {
+  const seen = new Set<string>()
   return [...resume, ...next].sort((a, b) => when(b) - when(a)).filter((i) => { const n = names(i), had = n.some((x) => seen.has(x)); n.forEach((x) => seen.add(x)); return !had })
 }
+/** The same without what was taken off. */
+export const continued = (resume: Item[], next: Item[]) => underWay(resume, next).filter((i) => !isHidden(i))
+/** The film or episode that stands for this title on Continue Watching, even if it was taken off. */
+export const standsFor = (i: Item) => { const n = names(i); return underWay(recall<Item[]>('resume') ?? [], recall<Item[]>('nextUp') ?? []).find((x) => names(x).some((y) => n.includes(y))) }
 
 /** Whether every row has been worked out once. Until then more may follow within moments. */
 export const isHomeFull = () => { const k = load(); return isFull() && !!k?.seeds && !!k.newAt }

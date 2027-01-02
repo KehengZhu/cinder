@@ -229,6 +229,7 @@ nav.away { transform: translateY(-120px); opacity: 0; }
 .choice { min-height: 74px; padding: 12px 22px; border-radius: 18px; display: flex; align-items: center; gap: 18px; font-size: 28px; }
 .choice .icon { width: 28px; height: 28px; stroke-width: 2.6; opacity: 0; } .choice.selected .icon { opacity: 1; }
 .choice b, .choice span { display: block; } .choice > div { min-width: 0; } .choice b { font-weight: 600; } .choice span { overflow-wrap: anywhere; font-size: 24px; color: var(--text-3); }
+.choice em { font-style: normal; font-size: 22px; line-height: 32px; padding: 0 12px; margin-right: 12px; border-radius: 10px; display: inline-block; background: rgba(255,255,255,.14); } .choice:focus em { background: rgba(0,0,0,.1); }
 .choice:focus { background: #fff; color: #0b0b0d; } .choice:focus span { color: rgba(0,0,0,.6); }
 .toast { position: absolute; z-index: 50; left: 50%; bottom: 80px; transform: translate(-50%, 20px); padding: 20px 36px; border-radius: 34px; background: rgba(44,44,50,.97); font-size: 27px; opacity: 0; transition: opacity 220ms, transform var(--move); pointer-events: none; }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }

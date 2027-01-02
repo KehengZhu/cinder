@@ -13,7 +13,7 @@ import { rating, ratingsIn } from './ratings'
 
 export const SHOWN = 24, ENOUGH = 7
 const GOOD = 8, SEEDS = 4, TOP = 10
-const DAY = 86_400_000, YEAR = 365 * DAY, MATCH_AGAIN = 6 * 3_600_000
+const DAY = 86_400_000, YEAR = 365 * DAY, MATCH_AGAIN = DAY
 const DIRECTORS = 2, ACTORS = 3, STORY = 400
 const KEY = 'cinder.rows', LISTS_KEY = 'cinder.charts.2', BECAUSE_KEY = 'cinder.because', OLD_KEYS = ['cinder.trending', 'cinder.trending.2', 'cinder.charts']
 const KINDS: ChartKind[] = ['Movie', 'Series']
@@ -60,11 +60,11 @@ function save(k: Kept) {
 }
 
 const [version, setVersion] = createSignal(0)
-const [looking, setLooking] = createSignal(true)
+const [lookedFor, setLookedFor] = createSignal('')
 /** Changes with the rows. */
 export { version as rowsVersion }
-/** Whether the first look for rows is still going on. */
-export { looking }
+/** Whether the first look for rows on this server is still going on. */
+export const looking = () => lookedFor() !== user()
 
 /** What the page shows of these titles and no more, since they are kept in localStorage. */
 export async function describe(kind: ChartKind, chosen: Item[], copies: Item[]): Promise<Map<string, Item>> {
@@ -105,17 +105,22 @@ async function match(kind: ChartKind, lists: Lists, old?: Rows): Promise<Rows> {
   const had = [...new Map(Object.values(old ?? {}).flat().map((i) => [i.Id, i])).values()]
   const chosen = [...new Map(Object.values(rows).flat().map((i) => [i.Id, i])).values()]
   const full = await describe(kind, chosen, found), same = new Map(steady(had, [...full.values()]).map((i) => [i.Id, i]))
-  return Object.fromEntries(Object.entries(rows).map(([n, l]) => [n, l.flatMap((i) => same.get(i.Id) ?? [])])) as Rows
+  // Without its details no title shows. A row of none is no row, so it is looked for again.
+  return Object.fromEntries(Object.entries(rows).map(([n, l]) => [n, l.flatMap((i) => same.get(i.Id) ?? [])] as const).filter(([, l]) => l.length)) as Rows
 }
 
-let running: Promise<void> | undefined
-/** Reads the lists once a day, and looks for their titles in the library again every few hours. What was there stays up when it fails. */
+let running: Promise<void> | undefined, runningFor = ''
+/** Reads the lists once a day, and looks for their titles in the library as often. What was there stays up when it fails. */
 export function refreshRows(): Promise<void> {
+  // One for the server that was just left finds nothing for this one, so another follows it.
+  if (running && runningFor !== user()) return running.then(refreshRows)
+  const who = runningFor = user()
   return (running ??= (async () => {
     await ratingsIn
-    const who = user(), tmdb = settings().tmdbKey || undefined, had = load()
+    const tmdb = settings().tmdbKey || undefined, had = load()
     let lists = read<KeptLists>(LISTS_KEY)
     const matchAll = async (charts: Charts, full: boolean) => {
+      if (who !== user()) return
       const Movie = await match('Movie', charts.Movie, kept?.rows.Movie), Series = await match('Series', charts.Series, kept?.rows.Series)
       if (who === user() && Object.keys(Movie).length + Object.keys(Series).length) save({ user: who, at: Date.now(), full, rows: { Movie, Series } })
     }
@@ -132,7 +137,7 @@ export function refreshRows(): Promise<void> {
       }
     }
     if (lists && (due || !kept?.full || Date.now() - kept.at > MATCH_AGAIN)) await matchAll(lists.charts, true)
-  })().catch(() => {}).then(refreshBecause).finally(() => { running = undefined; setLooking(false) }))
+  })().catch(() => {}).then(refreshBecause).finally(() => { running = undefined; setLookedFor(who) }))
 }
 
 /** For a new TMDB key. A look that is under way still used the old one, so another follows it. */

@@ -1,14 +1,14 @@
 import { batch, createComputed, createEffect, createMemo, createResource, createSignal, For, Match, onCleanup, on, onMount, Show, Switch } from 'solid-js'
 import type { Item } from './api/types'
+import { handPicked } from './api/versions'
 import { focusFirst, isBack, isOff, onKeys } from './nav/focus'
 import { keep, recall, steady } from './state/cache'
-import { BY_ADDED, FAVORITES, firstPage, lastPage, playable, SORTS } from './state/library'
+import { BY_ADDED, FAVORITES, firstPage, lastPage, playable } from './state/library'
 import { homeRows, refreshHome } from './state/home'
 import { keyChanged, refreshBecause, refreshRows } from './state/recommend'
 import { exitApp } from './platform/webos'
 import { favoritesVersion, libraryVersion, pop, server, session, settings, stack, toastText, type Screen } from './state/app'
 import { t } from './state/i18n'
-import { prepareOrders } from './ui/ahead'
 import { calm, LONG_MS, moving, whenCalm } from './ui/calm'
 import { Icon, Press, slide, TAB_REST_MS } from './ui/kit'
 import { lostPaint, Pane } from './ui/Pane'
@@ -90,11 +90,10 @@ function Shell() {
   const quiet = async () => { do { await new Promise((r) => setTimeout(r, LOOK_MS)); await calm(LONG_MS) } while (!gone && (stack().length || Array.from(page.querySelectorAll('img')).some((i) => !i.complete))) }
   const prepare = setTimeout(async () => {
     for (const { view } of tabs()) if (!lastPage(view, BY_ADDED)) await firstPage(view, BY_ADDED).catch(() => {})
+    if (gone) return
     await refresh()
     for (const id of [...tabs().map((x) => x.id), ...(many() ? ['libraries'] : [])]) { await quiet(); if (gone) return; build(id) }
-    // The other orders of the big lists, and the favorites. When nothing has changed this asks next to nothing.
-    for (const { view, picks } of tabs()) if (picks === 'all') { await quiet(); if (gone) return; await prepareOrders(view, SORTS) }
-    await prepareOrders(favorites(), [BY_ADDED])
+    await firstPage(favorites(), BY_ADDED).catch(() => {})
   }, PREPARE_MS)
   const refresh = () => refreshRows().then(refreshHome)
   if (!homeRows().length) void refreshHome()
@@ -158,7 +157,7 @@ function Shell() {
         const place = createMemo(() => stack().indexOf(s)), onTop = () => top() === s
         return (
           <div class="screen over" classList={{ under: place() >= 0 && !onTop(), gone: place() < 0 }} data-scope attr:data-off={onTop() ? undefined : ''} attr:data-cold={place() >= 0 && cold(place()) ? '' : undefined}>
-            {s.name === 'detail' ? <Detail item={s.item} /> : s.name === 'library' ? <Category view={s.view} among={s.among} top={onTop()} /> : <Player item={s.item} start={s.start} sourceId={s.sourceId} />}
+            {s.name === 'signIn' ? <Login add /> : s.name === 'detail' ? <Detail item={s.item} /> : s.name === 'library' ? <Category view={s.view} among={s.among} top={onTop()} /> : <Player item={s.item} start={s.start} sourceId={s.sourceId ?? handPicked(s.item)} />}
           </div>
         )
       }}</For>

@@ -57,7 +57,20 @@ export function describe(streams: MediaStream[]): Track[] {
     const note = stream.Title && stream.Title !== label ? stream.Title : ''
     return { stream, label, detail: [note, stream.IsForced ? t('forced') : '', format].filter(Boolean).join(' · ') }
   })
-  return list.map((x, i) => (list.some((y, j) => j !== i && y.label === x.label && y.detail === x.detail) ? { ...x, detail: [x.detail, t('track', i + 1)].filter(Boolean).join(' · ') } : x))
+  const like = (x: Track) => list.filter((y) => y.label === x.label && y.detail === x.detail)
+  return list.map((x) => { const same = like(x); return same.length > 1 ? { ...x, label: `${x.label} ${same.indexOf(x) + 1}` } : x })
+}
+
+// ---- Subtitles chosen by hand ----
+// Some files have their languages wrong, so the choice is kept as the very track, for this file alone.
+const KEY = 'cinder.tracks', KEEP = 500
+const chosen = () => { try { return new Map<string, number>(JSON.parse(localStorage.getItem(KEY) ?? '[]')) } catch { return new Map<string, number>() } }
+export const keptTrack = (file: string) => chosen().get(file)
+export function keepTrack(file: string, index?: number) {
+  const all = chosen()
+  all.delete(file)
+  if (index !== undefined) all.set(file, index)
+  try { localStorage.setItem(KEY, JSON.stringify([...all].slice(-KEEP))) } catch { /* Full. It is chosen again next time. */ }
 }
 
 export const streamsOf = (s: MediaSource, type: string) => (s.MediaStreams ?? []).filter((x) => x.Type === type)

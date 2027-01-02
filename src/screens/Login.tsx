@@ -1,16 +1,23 @@
 import { createSignal, onCleanup, onMount, Show } from 'solid-js'
-import { focusFirst, isBack, onKeys } from '../nav/focus'
+import { focusFirst, isBack, isOff, onKeys } from '../nav/focus'
 import { exitApp } from '../platform/webos'
-import { connect, LAST_SERVER, signingIn, signInProblem } from '../state/app'
+import { cancelSignIn, connect, LAST_SERVER, servers, signingIn, signInProblem } from '../state/app'
 import { t } from '../state/i18n'
 import { Field } from '../ui/Field'
 import { Press } from '../ui/kit'
 
-export default function Login() {
+/** Add is for one more server, above the app. Otherwise nobody is signed in and this is all there is. */
+export default function Login(p: { add?: boolean }) {
   let el!: HTMLDivElement
-  const [host, setHost] = createSignal(localStorage.getItem(LAST_SERVER) ?? ''), [user, setUser] = createSignal(''), [pass, setPass] = createSignal('')
+  const last = localStorage.getItem(LAST_SERVER) ?? ''
+  const [host, setHost] = createSignal(servers().some((s) => s.server === last) ? '' : last), [user, setUser] = createSignal(''), [pass, setPass] = createSignal('')
   onMount(() => focusFirst(el))
-  onCleanup(onKeys((e) => { if (isBack(e)) { exitApp(); return true } }))
+  onCleanup(onKeys((e) => {
+    if (!isBack(e) || isOff(el)) return
+    if (!p.add) { exitApp(); return true }
+    // The app closes this like any other screen.
+    cancelSignIn()
+  }))
   const go = () => void connect(host(), user(), pass())
   return (
     <div class="screen login" ref={el} data-scope>

@@ -2,7 +2,7 @@ import { batch, createEffect, createSignal, For, on, onCleanup, onMount } from '
 import type { Item } from '../api/types'
 import { pop } from '../state/app'
 import { t } from '../state/i18n'
-import { prepareLibrary } from '../ui/ahead'
+import { shelvesOf } from '../state/shelves'
 import { calm, whenCalm } from '../ui/calm'
 import { Icon, Press, slide, Tabs } from '../ui/kit'
 import { Pane } from '../ui/Pane'
@@ -47,13 +47,13 @@ export default function Category(p: { view: Item; among: Item[]; top: boolean })
     drop?.(); drop = whenCalm(() => setBuilt((l) => { while (l.length > STAY) l = keepFor(l, v); return l }))
     going = side
   }
-  // The next ones over are likely to follow, first the one in the direction taken last.
+  // The next ones over are likely to follow, first the one in the direction taken last. Only those that were
+  // open before are made ready: the server is not asked about a library nobody went to.
   createEffect(on(view, (v) => {
     const at = p.among.indexOf(v), timer = setTimeout(async () => {
       const beside = [p.among[at + going], p.among[at - going]]
       for (const o of beside) {
-        if (!o || view() !== v || !p.top) continue
-        await prepareLibrary(o)
+        if (!o || view() !== v || !p.top || !shelvesOf(o)) continue
         await calm(NEXT_CALM_MS)
         if (view() === v && p.top) setBuilt((l) => (l.includes(o) ? l : [...keepFor(l, v, ...beside), o]))
       }

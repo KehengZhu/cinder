@@ -1,5 +1,5 @@
 // A picture for each library, from a title added to it lately. The server's own covers often have a name
-// drawn into them, in one language only. They change once a day.
+// drawn into them, in one language only. They change once a week, since every library has to be asked.
 import { createSignal } from 'solid-js'
 import type { Item } from '../api/types'
 import { identity } from '../api/versions'
@@ -7,7 +7,7 @@ import { ask, BY_ADDED } from './library'
 import { rating } from './ratings'
 import { day, read, user, write } from './recommend'
 
-const KEY = 'cinder.covers', LOOK_AT = 24, AT_ONCE = 4, ODD = 9.6
+const KEY = 'cinder.covers', LOOK_AT = 12, AT_ONCE = 4, ODD = 9.6, WEEK = 7 * 86_400_000
 type Cover = Pick<Item, 'ParentBackdropItemId' | 'ParentBackdropImageTags'>
 interface Kept { user: string; day: string; covers: Record<string, Cover> }
 const [covers, setCovers] = createSignal<Kept>()
@@ -19,7 +19,7 @@ let running = false
 export async function refreshCovers(views: Item[]): Promise<void> {
   const who = user(), had = covers() ?? read<Kept>(KEY), old = had?.user === who ? had : undefined
   if (old && !covers()) setCovers(old)
-  if (running || !views.length || (old?.day === day() && views.every((v) => old.covers[v.Id]))) return
+  if (running || !views.length || (old && Date.now() - Date.parse(old.day) < WEEK && views.every((v) => old.covers[v.Id]))) return
   running = true
   try {
     const recent = new Map<string, Item[]>()

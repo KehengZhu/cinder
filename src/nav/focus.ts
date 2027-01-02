@@ -38,12 +38,13 @@ export function focusFirst(root: Element = scope()): boolean {
   return groupsIn(root).some((g) => !g.hasAttribute('data-side') && enter(g))
 }
 
-/** Puts focus back when the element that had it is gone: on the poster grid if there is one. */
+/** Puts focus back when the element that had it is gone: on the poster grid if there is one, else on the page rather than the tabs above it. */
 export function recover() {
   const a = document.activeElement
   if (a && a !== document.body) return
-  const card = groupsIn(scope(), '[data-group="grid"]')[0]?.querySelector<HTMLElement>('[data-f]')
-  if (card) focus(card); else focusFirst()
+  const root = scope(), card = groupsIn(root, '[data-group="grid"]')[0]?.querySelector<HTMLElement>('[data-f]')
+  if (card) { focus(card); return }
+  if (root.querySelector('[data-autofocus]') || !groupsIn(root).some((g) => !g.hasAttribute('data-side') && !g.closest('nav') && enter(g))) focusFirst()
 }
 
 export function move(dir: Dir): boolean {

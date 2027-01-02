@@ -38,8 +38,9 @@ const make = (n: number, Type: string): Item => ({
 const movies = Array.from({ length: 140 }, (_, i) => make(i, 'Movie'))
 const shows = Array.from({ length: 60 }, (_, i) => make(i + 7, 'Series'))
 const episode = (s: Item, season: number, e: number): Item => ({ ...make(hash(s.Id) % 50 + e, 'Episode'), Id: `${s.Id}-s${season}e${e}`, Name: ['Pilot Light', 'The Ferryman', 'Old Weather', 'Two Keys', 'Undertow', 'Halfway House', 'The Ledger', 'Landfall'][e - 1], SeriesId: s.Id, SeriesName: s.Name, SeasonId: `${s.Id}-s${season}`, SeriesPrimaryImageTag: 'x', IndexNumber: e, ParentIndexNumber: season, RunTimeTicks: (44 + e) * T, UserData: { Played: season === 1 && e < 3 } })
-const sources = (i: Item): MediaSource[] => ['4K HDR', '1080p'].map((Name, k) => ({ Id: `${i.Id}-${k}`, Name, Container: 'mkv', RunTimeTicks: i.RunTimeTicks, MediaStreams: [{ Index: 0, Type: 'Video', Codec: 'hevc', Width: k ? 1920 : 3840, Height: k ? 1080 : 2160, VideoRange: k ? 'SDR' : 'HDR' }, { Index: 1, Type: 'Audio', Codec: 'eac3', Language: 'eng', DisplayTitle: 'English Dolby Digital+ 5.1' }, { Index: 2, Type: 'Audio', Codec: 'aac', Language: 'chi', Title: '国语', DisplayTitle: 'Chinese AAC stereo' }, { Index: 3, Type: 'Subtitle', Codec: 'srt', Language: 'eng', DisplayTitle: 'English', IsTextSubtitleStream: true }, { Index: 4, Type: 'Subtitle', Codec: 'srt', Language: 'chi', Title: '简体', DisplayTitle: 'Chinese Simplified', IsTextSubtitleStream: true }] }))
+const sources = (i: Item): MediaSource[] => ['4K HDR', '1080p'].map((Name, k) => ({ Id: `${i.Id}-${k}`, Name, Container: 'mkv', RunTimeTicks: i.RunTimeTicks, Bitrate: k ? 8e6 : 24e6, Size: ((k ? 1e6 : 3e6) * (i.RunTimeTicks ?? 0)) / 1e7, MediaStreams: [{ Index: 0, Type: 'Video', Codec: 'hevc', Width: k ? 1920 : 3840, Height: k ? 1080 : 2160, VideoRange: k ? 'SDR' : 'HDR' }, { Index: 1, Type: 'Audio', Codec: 'eac3', Language: 'eng', DisplayTitle: 'English Dolby Digital+ 5.1' }, { Index: 2, Type: 'Audio', Codec: 'aac', Language: 'chi', Title: '国语', DisplayTitle: 'Chinese AAC stereo' }, { Index: 3, Type: 'Subtitle', Codec: 'srt', Language: 'eng', DisplayTitle: 'English', IsTextSubtitleStream: true }, { Index: 4, Type: 'Subtitle', Codec: 'srt', Language: 'chi', Title: '简体', DisplayTitle: 'Chinese Simplified', IsTextSubtitleStream: true }] }))
 const resume = [movies[2], episode(shows[1], 1, 4), movies[5], episode(shows[5], 2, 1), movies[10]].map((x, i) => ({ ...x, UserData: { PlaybackPositionTicks: (x.RunTimeTicks ?? 0) * (0.2 + i * 0.15), LastPlayedDate: new Date(Date.now() - i * 36 * 3_600_000).toISOString() } }))
+const hidden = new Set<string>()
 const favorites = new Set([shows[3], movies[5], movies[14], shows[9]].map((x) => x.Id))
 const many = ['国际电影', '华语电影', '欧美剧', '大陆剧', '港台剧', '亚洲剧', '日剧', '纪录片', '动漫', '综艺', '真人秀', '少儿', 'Netflix'].map((Name, n): Item => ({ Id: `lib-${n}`, Name, Type: 'CollectionFolder', CollectionType: n < 2 ? 'movies' : n === 7 || n === 8 ? undefined : 'tvshows', ImageTags: { Primary: 'x' } }))
 const later = <V,>(v: V) => new Promise<V>((r) => setTimeout(() => r(v), 60))
@@ -57,7 +58,7 @@ const shelf = (l: { parentId?: string; types: string }) => {
 
 export const mockServer: MediaServer = {
   views: () => later(new URLSearchParams(location.search).get('mock') === 'many' ? many : [{ Id: 'm', Name: 'Movies', Type: 'CollectionFolder', CollectionType: 'movies' }, { Id: 't', Name: 'TV Shows', Type: 'CollectionFolder', CollectionType: 'tvshows' }]),
-  resume: () => later(resume), nextUp: (id) => later(id ? [episode(shows.find((s) => s.Id === id)!, 1, 3)] : [1, 3, 9, 14].map((n, i) => ({ ...episode(shows[n], 1, 3), UserData: { LastPlayedDate: new Date(Date.now() - (i + 1) * 40 * 3_600_000).toISOString() } }))),
+  resume: () => later(resume.filter((x) => !hidden.has(x.Id))), nextUp: (id) => later(id ? [episode(shows.find((s) => s.Id === id)!, 1, 3)] : [1, 3, 9, 14].map((n, i) => ({ ...episode(shows[n], 1, 3), UserData: { LastPlayedDate: new Date(Date.now() - (i + 1) * 40 * 3_600_000).toISOString() } }))),
   added: (type) => later((type === 'Movie' ? movies : shows).slice(0, 40).map((x, n) => ({ ...x, DateCreated: new Date(Date.now() - n * 7_200_000).toISOString() }))),
   library: (l) => {
     const all = l.favorites ? [...shows, ...movies].filter((x) => favorites.has(x.Id)) : shelf(l)
@@ -65,7 +66,6 @@ export const mockServer: MediaServer = {
     const sorted = [...all].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0) * (l.sortOrder === 'Descending' ? -1 : 1))
     return later({ Items: sorted.slice(l.start, l.start + l.limit), TotalRecordCount: all.length })
   },
-  scan: async (l) => { const r = shelf(l); return later({ Items: r.slice(l.start, l.start + l.limit), TotalRecordCount: r.length }) },
   byIds: (ids) => later(ids.flatMap((id) => [...movies, ...shows].find((x) => x.Id === id) ?? [])),
   search: (s) => later([...movies.slice(0, 20), ...shows.slice(0, 20)].filter((x) => x.Name.toLowerCase().includes(s.toLowerCase()))),
   item: (id) => later(find(id)), seasons: (id) => later([1, 2].map((n) => ({ Id: `${id}-s${n}`, Name: `Season ${n}`, Type: 'Season', IndexNumber: n }))),
@@ -74,7 +74,7 @@ export const mockServer: MediaServer = {
   similar: (id) => later((id.startsWith('Movie') ? movies : shows).slice(20, 34)), played: (type) => later((type === 'Movie' ? movies : shows).slice(8, 9)),
   find: (type, wanted) => later((type === 'Movie' ? movies : shows).filter((x) => wanted.some((w) => w.tmdb === x.ProviderIds!.Tmdb))),
   details: (type, ids) => later((type === 'Movie' ? movies.map((m) => ({ ...m, MediaSources: sources(m) })) : shows.map((s) => ({ ...s, RecursiveItemCount: 16 }))).filter((x) => ids.includes(x.Id))),
-  setFavorite: async (id, on) => { if (on) favorites.add(id); else favorites.delete(id) }, setPlayed: async () => {}, playback: (id) => later({ sources: sources(find(id)), playSessionId: 'x' }),
+  setFavorite: async (id, on) => { if (on) favorites.add(id); else favorites.delete(id) }, setPlayed: async () => {}, setHidden: async (id, on) => { if (on) hidden.add(id); else hidden.delete(id) }, playback: (id) => later({ sources: sources(find(id)), playSessionId: 'x' }),
   streamUrl: () => new URLSearchParams(location.search).get('video') ?? '', subtitleUrl: (_i, _s, n) => 'data:text/vtt,' + encodeURIComponent(`WEBVTT\n\n00:00:01.000 --> 00:00:09.000\n${n === 4 ? '她说那张地图从来没有画完。' : 'She said the map\nwas never finished.'}\n\n00:00:10.000 --> 00:10:00.000\n${n === 4 ? '我们得一直往北走。' : 'We have to keep going north.'}`), report: async () => {},
   saveSubtitle: async (_i, _s, id) => { if (new URLSearchParams(location.search).has('nosubs')) throw new HttpError(403, 'subtitles'); return later(id.startsWith('en') ? 5 : 4) },
   findSubtitles: (_i, _s, l) => later(['WEB-DL-Ember', 'BluRay-Harbor', 'HDTV-Salt'].map((x, n) => ({ id: `${l}-${n}`, name: `The.Long.Meridian.1080p.${x}`, language: l === 'en' ? 'en' : (['simplified', 'both', 'traditional'] as const)[n], downloads: 42_000 >> (n * 3), impaired: n === 2 }))),

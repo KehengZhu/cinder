@@ -1,6 +1,6 @@
 import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js'
 import type { Item, MediaSource, MediaStream } from '../api/types'
-import { remember } from '../api/versions'
+import { fileBitrate, opens, remember } from '../api/versions'
 import { focus, isBack, KEY, onKeys } from '../nav/focus'
 import { beginHdrBoost, endHdrBoost } from '../platform/hdr'
 import { beginSteadyMotion, endSteadyMotion } from '../platform/motion'
@@ -8,13 +8,14 @@ import { onTV } from '../platform/webos'
 import { Engine } from '../player/engine'
 import { fitsScreen, RATES, realRate } from '../player/rates'
 import { chooseSource } from '../player/source'
-import { describe, isHdr, streamsOf, trackKey } from '../player/tracks'
+import { describe, isHdr, keepTrack, keptTrack, streamsOf, trackKey } from '../player/tracks'
 import { findOnline, type Group, isChinese, isWhole, keepOnline, keptOnline, onlineCues, type OnlineProblem, onlineTrack, type OnlineTrack, problemOf } from '../player/online'
-import { chineseOf, englishOf, fallback, findPair, isBilingual, isText, layout, loadCues, type Line, type Pair } from '../player/subtitles'
+import { chineseOf, englishOf, fallback, findPair, isBilingual, isText, layout, loadCues, rank, type Line, type Pair } from '../player/subtitles'
 import { Scrub } from '../player/scrub'
 import { whenCalm } from '../ui/calm'
 import { cuesAt, type Cue } from '../player/vtt'
-import { pop, replaceTop, server, settings, toast, touchLibrary, updateSettings } from '../state/app'
+import { ranDry, ranWell } from '../state/speed'
+import { onServer, pop, replaceTop, server, settings, toast, touchLibrary, updateSettings } from '../state/app'
 import { lang, t } from '../state/i18n'
 import * as art from '../ui/art'
 import { Icon, Img, Menu, Press, type Choice } from '../ui/kit'
@@ -31,8 +32,12 @@ const STOPGAP_MS = 1500
 const WARM_NEXT_AT = 0.4
 const TRACK_WIDTH = 1760
 const CLOCK_MS = 5000
+/** So many stops in one film mean that the line is too slow for it, so long without one that it is not. */
+const STOPS = 3, SMOOTH_S = 600, SETTLED_MS = 15_000
 /** Subtitles shown for each language after More, and how many are tried for one that is whole. */
 const MORE = 5, TRIES = 2
+/** How many other files of a title are tried when the TV refuses one. */
+const OTHERS = 2
 
 // Speed carries over from one episode to the next, but not to the next thing chosen by hand.
 let carriedRate = 1
@@ -72,12 +77,21 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
   let canSteady = onTV, opened = false
   let alive = true, started = false, primed = false, boosted = false, retried = false
   let session = '', lastTime = p.start
+  /** Files of this title that the TV would not open. */
+  const refused = new Set<string>()
+  /** Where the film last started, was moved to or stopped for want of data, and how often the last happened. */
+  let smoothFrom = 0, stops = 0, moved = 0
   let cues: Cue[] = [], under: Cue[] = [], drawn = '', warmed = false, nativeOn = false, subtitleJob = 0, onlineJob = 0
   let hideTimer = 0, settleTimer = 0
 
   const audios = createMemo(() => describe(source() ? streamsOf(source()!, 'Audio') : []))
   const inFile = () => (source() ? streamsOf(source()!, 'Subtitle') : [])
   const subtitles = createMemo(() => describe([...online().map((x) => x.stream), ...inFile()]))
+  /** As the menu lists them: those found online, the one chosen by hand for this file, then by language. Names keep the numbers they have in the file. */
+  const listed = () => {
+    const mine = source() && keptTrack(onServer(source()!.Id)), place = (s: MediaStream) => (onlineTrack(s) ? -2 : s.Index === mine ? -1 : rank(s))
+    return [...subtitles()].sort((a, b) => place(a.stream) - place(b.stream))
+  }
   const at = () => target() ?? time()
   /** Moves the bar. While a key is held this runs in every frame, so it touches nothing that has to be laid out. */
   let bar: HTMLElement | undefined, knob: HTMLDivElement | undefined, when: HTMLDivElement | undefined
@@ -104,9 +118,10 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
     try {
       const [full, info] = await Promise.all([server().item(p.item.Id), server().playback(p.item.Id)])
       if (!alive) return
-      const s = chooseSource(info.sources.length ? info.sources : full.MediaSources ?? [], p.sourceId)
+      const s = chooseSource((info.sources.length ? info.sources : full.MediaSources ?? []).filter((x) => !refused.has(x.Id) && (!refused.size || opens(x))), p.sourceId)
       setItem(full)
       if (!s) return fail('cantPlay')
+      if (refused.size) toast(t('otherVersion'))
       session = info.playSessionId
       batch(() => { setSource(s); if (!opened) setOnline(keptOnline(s.Id)) })
       setLength(art.seconds(s.RunTimeTicks ?? full.RunTimeTicks))
@@ -194,7 +209,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
     else if (byHand) toast(t('audioFailed'))
   }
 
-  const cuesOf = (s: MediaStream) => onlineTrack(s) ? onlineCues(onlineTrack(s)!, p.item.Id, source()!.Id) : loadCues(`${source()!.Id}:${s.Index}`, server().subtitleUrl(p.item.Id, source()!.Id, s.Index))
+  const cuesOf = (s: MediaStream) => onlineTrack(s) ? onlineCues(onlineTrack(s)!, p.item.Id, source()!.Id) : loadCues(onServer(`${source()!.Id}:${s.Index}`), server().subtitleUrl(p.item.Id, source()!.Id, s.Index))
   const native = async (s: MediaStream) => {
     const nth = inFile().filter((x) => !x.IsExternal).indexOf(s)
     return nth >= 0 && await engine.setNativeSubtitle(nth)
@@ -213,15 +228,16 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
       else if (current()) { setSubtitle(undefined); if (byHand) toast(t('subtitlesFailed')) }
       return
     }
-    // While the server is still digging the text out, the TV draws the same track from the file it is playing.
-    const stopgap = window.setTimeout(async () => {
-      if (!current()) return
-      setWaiting(true)
-      if (!(await native(s))) return
+    // While the server is still digging the text out, or when it has none, the TV draws the same track from the file it is playing.
+    let drawing: Promise<boolean> | undefined, alone = false
+    const byTV = () => (drawing ??= native(s).then((ok) => {
+      if (!ok) return false
       if (current() && !cues.length) { nativeOn = true; setWaiting(false) }
       else if (!nativeOn) void engine.setNativeSubtitle(null)
-    }, STOPGAP_MS)
-    if (second) cuesOf(second).then((c) => { if (current()) under = c }, () => {})
+      return true
+    }))
+    const stopgap = window.setTimeout(() => { if (current()) { setWaiting(true); void byTV() } }, STOPGAP_MS)
+    if (second) cuesOf(second).then((c) => { if (current() && !alone) under = c }, () => {})
     try {
       const found = await cuesOf(s)
       if (!current()) return
@@ -230,7 +246,14 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
       if (second && isBilingual(found)) setLower(undefined)
       if (nativeOn) { nativeOn = false; void engine.setNativeSubtitle(null) }
     } catch {
-      if (current() && !nativeOn) { setSubtitle(undefined); setLower(undefined); if (byHand) toast(t('subtitlesFailed')) }
+      if (!current()) return
+      // Some servers never read a file's own tracks, and answer with an empty text. The TV draws one track, not two.
+      alone = true; under = []
+      const ok = await byTV()
+      if (!current()) return
+      setLower(undefined)
+      if (!ok) setSubtitle(undefined)
+      if (byHand && (!ok || second)) toast(t(ok ? 'oneSubtitle' : 'subtitlesFailed'))
     } finally { clearTimeout(stopgap); if (current()) setWaiting(false) }
   }
 
@@ -247,6 +270,8 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
   /** What the film starts with. What was found online for this very file comes before what is in it. */
   function firstSubtitle(): Pair | undefined {
     const mine = online(), main = mine.find((x) => isChinese(x.found)) ?? mine[0], want = settings().subtitleLang
+    const own = want === 'off' ? undefined : inFile().find((x) => x.Index === keptTrack(onServer(source()!.Id)))
+    if (own) return { main: own }
     if (!main || want === 'off') return wantedSubtitle(inFile())
     if (want === 'dual' && !isChinese(main.found)) { const zh = chineseOf(inFile()); return zh ? { main: zh, second: main.stream } : { main: main.stream } }
     return { main: main.stream, second: want === 'dual' ? mine.find((x) => !isChinese(x.found))?.stream ?? englishOf(inFile()) : undefined }
@@ -288,7 +313,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
       if (!current()) return
       const second = extra?.stream ?? (Array.isArray(under) ? undefined : under), mine = extra ? [main, extra] : [main]
       setOnline((l) => [...mine, ...l.filter((x) => !mine.includes(x))])
-      keepOnline(source()!.Id, mine)
+      keepOnline(source()!.Id, mine); keepTrack(onServer(source()!.Id))
       updateSettings({ subtitleLang: second || over || main.found.language === 'both' ? 'dual' : trackKey(main.stream) })
       void (over ? changeSubtitle(over, true, main.stream) : changeSubtitle(main.stream, true, second))
     } catch (e) {
@@ -331,7 +356,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
       const info = await server().playback(n.Id)
       const s = chooseSource(info.sources)
       const w = s && wantedSubtitle(streamsOf(s, 'Subtitle'))
-      for (const x of [w?.main, w?.second]) if (s && x && isText(x)) loadCues(`${s.Id}:${x.Index}`, server().subtitleUrl(n.Id, s.Id, x.Index)).catch(() => {})
+      for (const x of [w?.main, w?.second]) if (s && x && isText(x)) loadCues(onServer(`${s.Id}:${x.Index}`), server().subtitleUrl(n.Id, s.Id, x.Index)).catch(() => {})
     } catch { /* It loads with the episode instead. */ }
   }
 
@@ -459,21 +484,29 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
     ev('loadedmetadata', () => { if (Number.isFinite(video.duration) && video.duration > 0) setLength(video.duration) })
     ev('playing', () => {
       setBusy(false); setShown(true); setPaused(false)
+      if (!started) { smoothFrom = video.currentTime; moved = performance.now() }
       if (!started) { started = true; remember(item(), { item: item().Id, source: source()?.Id }); void report('start') }
       if (!primed) { primed = true; prime() }
     })
     ev('play', () => { setPaused(false); poke(); void report('progress') })
     ev('pause', () => { setPaused(true); if (!video.ended) void report('progress') })
-    ev('waiting', () => setBusy(true))
+    ev('waiting', () => {
+      setBusy(true)
+      // Right after a start or a move it always has to wait.
+      if (!started || target() !== undefined || performance.now() - moved < SETTLED_MS) return
+      smoothFrom = video.currentTime
+      if (++stops === STOPS) ranDry(fileBitrate(source()))
+    })
     ev('canplay', () => setBusy(false))
     // The clock moves first, or the bar would jump back to where the seek began for a moment.
-    ev('seeked', () => { setBusy(false); if (!nudger.active) { clearTimeout(settleTimer); batch(() => { setTime(video.currentTime); setTarget(undefined) }) } })
+    ev('seeked', () => { smoothFrom = video.currentTime; moved = performance.now(); setBusy(false); if (!nudger.active) { clearTimeout(settleTimer); batch(() => { setTime(video.currentTime); setTarget(undefined) }) } })
     ev('ended', () => { lastTime = length(); if (next() && settings().autoNext) playNext(); else pop() })
     ev('error', () => {
       if (!alive || !engine.loaded) return
       if (engine.steady) { canSteady = false; reopen(false); return }
       // A dropped connection gets one fresh start from where it was.
       if (started && !retried) { retried = true; primed = false; nativeOn = false; void open(lastTime); return }
+      if (!started && source() && refused.size < OTHERS) { refused.add(source()!.Id); void open(lastTime); return }
       fail(started ? 'failed' : 'cantPlay')
     })
 
@@ -481,6 +514,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
       setClock(Math.floor(Date.now() / CLOCK_MS))
       const now = video.currentTime
       if (!shown() || problem() || !engine.loaded) return
+      if (now - smoothFrom > SMOOTH_S && rate() === 1) { smoothFrom = now; if (!stops) ranWell(fileBitrate(source())) }
       if (now > 0) lastTime = nudger.active ? now : target() ?? now
       // Nothing on screen shows less than a second.
       if (Math.floor(now) !== Math.floor(time())) setTime(now)
@@ -520,15 +554,15 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
   // Worked out only while it can be seen, and written only when the minute changes.
   const endsAt = createMemo<string>((old) => ((osd() !== 'hidden' && clock()) || !old ? t('endsAt', hour.format(Date.now() + (Math.max(0, length() - at()) / real(rate())) * 1000)) : old), '')
   /** A track of the file that was chosen by hand takes the place of one found online, also the next time. */
-  const remembers = (s: MediaStream) => keepOnline(source()!.Id, [onlineTrack(s)].filter((x) => !!x))
+  const remembers = (s: MediaStream) => { keepOnline(source()!.Id, [onlineTrack(s)].filter((x) => !!x)); keepTrack(onServer(source()!.Id), onlineTrack(s) ? undefined : s.Index) }
   const choices = (): Choice[] => {
     if (panel() === 'speed') return RATES.map((r) => ({ label: r === 1 ? t('normal') : `${r}×`, selected: r === rate(), pick: () => void changeRate(r) }))
     if (panel() === 'audio') return audios().map((x) => ({ label: x.label, detail: x.detail, selected: x.stream === audio(), pick: () => void changeAudio(x.stream, true) }))
     if (panel() === 'online') return onlineChoices()
     return [
       { label: t('off'), selected: !subtitle(), pick: () => { updateSettings({ subtitleLang: 'off' }); void changeSubtitle(undefined, true) } },
-      ...(pair() ? [{ label: t('dual'), selected: isPair(), pick: () => { updateSettings({ subtitleLang: 'dual' }); void changeSubtitle(pair()!.main, true, pair()!.second) } }] : []),
-      ...subtitles().map((x) => ({ label: x.label, detail: onlineTrack(x.stream) ? `${t('online')} · ${onlineTrack(x.stream)!.found.name}` : x.detail, selected: x.stream === subtitle() && !isPair(), pick: () => { remembers(x.stream); updateSettings({ subtitleLang: trackKey(x.stream) }); void changeSubtitle(x.stream, true) } })),
+      ...(pair() ? [{ label: t('dual'), selected: isPair(), pick: () => { keepTrack(onServer(source()!.Id)); updateSettings({ subtitleLang: 'dual' }); void changeSubtitle(pair()!.main, true, pair()!.second) } }] : []),
+      ...listed().map((x) => ({ label: x.label, detail: onlineTrack(x.stream) ? `${t('online')} · ${onlineTrack(x.stream)!.found.name}` : x.detail, selected: x.stream === subtitle() && !isPair(), pick: () => { remembers(x.stream); updateSettings({ subtitleLang: trackKey(x.stream) }); void changeSubtitle(x.stream, true) } })),
       // Few servers let their users download subtitles, so this is offered only to those with a key of their own.
       ...(settings().subtitleKey ? [{ label: t('findOnline'), stay: true, pick: () => void look() }] : []),
     ]

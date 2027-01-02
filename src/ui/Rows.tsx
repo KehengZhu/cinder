@@ -15,6 +15,8 @@ export interface Row {
   /** Said next to the title about the item last focused. */
   why?: (i: Item) => string | undefined
   tabs?: { key: string; name: string; items: Item[] }[]
+  /** What holding OK on a card does. */
+  onHold?: (i: Item) => void
 }
 
 /** The text about the first title of a tab comes once the tabs are at rest, not while they move. */
@@ -57,7 +59,7 @@ export function createRows(rows: () => Row[], waiting: () => boolean) {
     const why = () => { const i = last() ?? row()?.items[0]; return i && row()?.why?.(i) }
     const Cards = (c: { tab?: string }) => (
       <Shelf title="" items={items(c.tab)} kind={row()?.look === 'wide' ? 'wide' : 'poster'} ranked={row()?.look === 'ranked'} caption={row()?.look === 'wide'} note={row()?.note}
-        onPress={(item) => push({ name: 'detail', item })} onFocus={(i) => { setLast(i); setPicked(i) }} />
+        onPress={(item) => push({ name: 'detail', item })} onHold={row()?.onHold} onFocus={(i) => { setLast(i); setPicked(i) }} />
     )
     // The cards of the open tab, and of those beside it once focus is on the tabs. These are painted below it, too faint to
     // be seen, so that going to one is only a switch. One that is not there yet has gray shapes until nothing moves.

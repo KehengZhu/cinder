@@ -8,7 +8,7 @@ export interface UserData { PlaybackPositionTicks?: number; PlayedPercentage?: n
 export interface MediaStream {
   Index: number; Type: 'Video' | 'Audio' | 'Subtitle' | string; Codec?: string; Language?: string; Title?: string
   DisplayTitle?: string; IsDefault?: boolean; IsForced?: boolean; IsExternal?: boolean; IsTextSubtitleStream?: boolean
-  Channels?: number; RealFrameRate?: number; AverageFrameRate?: number; Width?: number; Height?: number; VideoRange?: string; ExtendedVideoType?: string; DeliveryUrl?: string
+  Channels?: number; RealFrameRate?: number; AverageFrameRate?: number; BitRate?: number; Width?: number; Height?: number; VideoRange?: string; ExtendedVideoType?: string; ExtendedVideoSubType?: string; Profile?: string; ColorTransfer?: string; ColorPrimaries?: string; DeliveryUrl?: string
 }
 
 export interface MediaSource {
@@ -51,8 +51,6 @@ export interface MediaServer {
   /** What was added last to any library, latest first, every copy and with little more than its ids. */
   added(type: 'Movie' | 'Series'): Promise<Item[]>
   library(q: LibraryQuery): Promise<ItemPage>
-  /** Titles with little more than their ids, dates, ratings and genres: for looking through a whole library. */
-  scan(q: LibraryQuery & { minRating?: number }): Promise<ItemPage>
   /** These items, in this order. */
   byIds(ids: string[]): Promise<Item[]>
   search(term: string): Promise<Item[]>
@@ -62,14 +60,16 @@ export interface MediaServer {
   similar(id: string, limit?: number): Promise<Item[]>
   /** What was played last, latest first: films, or the shows of the episodes. Titles hardly begun are left out. */
   played(type: 'Movie' | 'Series'): Promise<Item[]>
-  /** Every copy the library has of these titles, in no order and with little more than their ids. Titles it lacks are left out. */
-  find(type: 'Movie' | 'Series', wanted: ProviderIds[]): Promise<Item[]>
+  /** Every copy the server, or one library on it, has of these titles, in no order and with little more than their ids. Titles it lacks are left out. */
+  find(type: 'Movie' | 'Series', wanted: ProviderIds[], parentId?: string): Promise<Item[]>
   /** These items with people and, for films, files. */
   details(type: 'Movie' | 'Series', ids: string[]): Promise<Item[]>
   /** Every version of a film or show, the given one included. */
   versions(item: Item): Promise<Version[]>
   setFavorite(id: string, on: boolean): Promise<void>
   setPlayed(id: string, on: boolean): Promise<void>
+  /** Takes a film or an episode off Continue Watching, or puts it back. Its place is kept, and playing it puts it back too. */
+  setHidden(id: string, on: boolean): Promise<void>
   playback(id: string): Promise<{ sources: MediaSource[]; playSessionId: string }>
   streamUrl(itemId: string, source: MediaSource, playSessionId: string): string
   subtitleUrl(itemId: string, sourceId: string, index: number): string

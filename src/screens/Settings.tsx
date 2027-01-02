@@ -1,15 +1,16 @@
-import { createSignal, Show } from 'solid-js'
+import { createSignal, For, Show } from 'solid-js'
 import * as opensubtitles from '../api/opensubtitles'
 import * as tmdb from '../api/tmdb'
+import type { Session } from '../api/types'
 import { focusWhen } from '../App'
 import { focus } from '../nav/focus'
-import { session, setSession, settings, toast, updateSettings } from '../state/app'
+import { push, removeServer, servers, session, setSession, settings, toast, updateSettings } from '../state/app'
 import { type Key, lang, setLang, t } from '../state/i18n'
 import icon from '../../webos/icon-130.png'
 import qr from '../ui/repo-qr.svg'
 import logo from '../ui/tmdb.svg'
 import { Field } from '../ui/Field'
-import { Press, Scroller } from '../ui/kit'
+import { Menu, Press, Scroller } from '../ui/kit'
 
 type KeyName = 'tmdbKey' | 'subtitleKey'
 const KEYS: Record<KeyName, { accepts: (key: string) => Promise<boolean>; hint: Key; bad: Key; down: Key }> = {
@@ -17,8 +18,8 @@ const KEYS: Record<KeyName, { accepts: (key: string) => Promise<boolean>; hint: 
   subtitleKey: { accepts: opensubtitles.accepts, hint: 'subtitleKeyHint', bad: 'subtitleKeyBad', down: 'subtitleDown' },
 }
 
-function Line(p: { class?: string; label: string; hint?: string; value: string; onPress: () => void }) {
-  return <Press class={`line ${p.class ?? ''}`} onPress={p.onPress}><div><b>{p.label}</b><Show when={p.hint}><span>{p.hint}</span></Show></div><em>{p.value}</em></Press>
+function Line(p: { class?: string; label: string; hint?: string; value: string; onPress: () => void; onHold?: () => void }) {
+  return <Press class={`line ${p.class ?? ''}`} onPress={p.onPress} onHold={p.onHold}><div><b>{p.label}</b><Show when={p.hint}><span>{p.hint}</span></Show></div><em>{p.value}</em></Press>
 }
 
 export default function Settings(p: { onScroll?: (y: number) => void }) {
@@ -38,7 +39,16 @@ export default function Settings(p: { onScroll?: (y: number) => void }) {
     </Show>
   )
   const flag = (v: boolean) => t(v ? 'on' : 'off')
+  // OK switches to a server. Holding it, or OK on the one in use, offers to remove it.
+  const [held, setHeld] = createSignal<Session>()
+  const remove = (s: Session) => {
+    const n = servers().indexOf(s)
+    removeServer(s)
+    // Focus goes to what took its place: the next server, or the line that adds one.
+    queueMicrotask(() => focus(el.querySelectorAll<HTMLElement>('.server')[n]))
+  }
   return (
+    <>
     <Scroller class="settings" anchor={9999} clamp onScroll={p.onScroll}>
       <div ref={el}>
       <h1>{t('settings')}</h1>
@@ -49,7 +59,8 @@ export default function Settings(p: { onScroll?: (y: number) => void }) {
         <Line label={t('hdrBoost')} hint={t('hdrBoostHint')} value={flag(settings().hdrBoost)} onPress={() => updateSettings({ hdrBoost: !settings().hdrBoost })} />
         <KeyLine name="tmdbKey" />
         <KeyLine name="subtitleKey" />
-        <Line label={t('signOut')} hint={`${session()?.userName} · ${session()?.serverName}`} value="" onPress={() => setSession(null)} />
+        <For each={servers()}>{(s) => <Line class="server" label={s.serverName} hint={[s.userName, s.server].filter(Boolean).join(' · ')} value={session() === s ? t('active') : ''} onPress={() => (session() === s ? setHeld(s) : setSession(s))} onHold={() => setHeld(s)} />}</For>
+        <Line class="server" label={t('addServer')} hint={t('addServerHint')} value="" onPress={() => push({ name: 'signIn' })} />
       </div>
       </div>
       <section class="about" data-anchor="0" data-group="col">
@@ -66,5 +77,7 @@ export default function Settings(p: { onScroll?: (y: number) => void }) {
         <Show when={settings().tmdbKey}><p class="tmdb"><img src={logo} alt="TMDB" />{t('tmdbNotice')}</p></Show>
       </section>
     </Scroller>
+    <Show when={held()} keyed>{(s) => <Menu title={t('confirmRemove', s.serverName)} choices={[{ label: t('remove'), detail: s.userName, pick: () => remove(s) }]} onClose={() => setHeld(undefined)} />}</Show>
+    </>
   )
 }

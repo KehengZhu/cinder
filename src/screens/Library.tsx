@@ -8,7 +8,6 @@ import { ask, bringPage, FAVORITES, type FirstPage, firstPage, isFresh, lastPage
 import { t, type Key } from '../state/i18n'
 import { hotOrder, openShelves, type ShelfRow, shelvesOf } from '../state/shelves'
 import { type Genre, isFull, looking, refreshRows, type Row as RecRow, rowsFor, rowsVersion } from '../state/recommend'
-import { prepareOrders } from '../ui/ahead'
 import { calmed, whenCalm } from '../ui/calm'
 import { Card, onLeft, Press, Shown, Tabs } from '../ui/kit'
 import { createRows, type Row } from '../ui/Rows'
@@ -148,7 +147,7 @@ export default function Library(p: { view: Item; picks?: 'all' | 'own'; onReady?
       </Show>
       <div class="heading" classList={{ away: row() > 0, later: !below() && place() < recs().length - 1 }} style={{ top: `${150 + area()}px` }}>
         <Show when={area()} fallback={<h1>{p.view.Name}</h1>}><h2>{t('allIn', p.view.Name).replace(/([\u4e00-\u9fff])(\w)/, '$1 $2')}</h2></Show>
-        <Tabs class="sorts" items={sorts()} label={(s) => t(s.key)} selected={selected} open={setSort} onFocusIn={() => { setBelow(true); setRow(0); p.onScroll?.(0); void prepareOrders(p.view, sorts()) }} />
+        <Tabs class="sorts" items={sorts()} label={(s) => t(s.key)} selected={selected} open={setSort} onFocusIn={() => { setBelow(true); setRow(0); p.onScroll?.(0) }} />
       </div>
       <div class="grid" data-group="grid" data-cols={COLS} style={{ top: `${TOP + area()}px` }}>
         <For each={cells()}>{(it, i) => {

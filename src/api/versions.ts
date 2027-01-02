@@ -42,6 +42,8 @@ export interface Pick { item: string; source?: string; byHand?: boolean }
 let picks: Map<string, Pick>
 try { picks = new Map(JSON.parse(localStorage.getItem(KEY) ?? '[]')) } catch { picks = new Map() }
 export const remembered = (i: Item) => picks.get(identity(i))
+/** The file of this film or episode that was chosen by hand. */
+export const handPicked = (i: Item) => { const p = remembered(i); return p?.byHand && p.item === i.Id ? p.source : undefined }
 export function remember(i: Item, pick: Pick) {
   const k = identity(i), had = picks.get(k)
   if (had && had.item === pick.item && had.source === pick.source && (had.byHand || !pick.byHand)) return
@@ -69,14 +71,69 @@ export function resolution(s?: MediaSource): string {
   const v = video(s), w = v?.Width ?? 0
   return w >= 3000 ? '4K' : w >= 1800 ? '1080p' : w >= 1200 ? '720p' : v?.Height ? `${v.Height}p` : ''
 }
+/**
+ * Dolby Vision profile 5, which has no picture for other screens. Some servers call it SDR. What gives it away is that
+ * nothing is said about its colors: a 4K film in 10 bits that really is SDR or HDR says which. LG sets have no Dolby Vision, so they refuse it in any container.
+ */
+function isProfile5(s?: MediaSource): boolean {
+  const v = video(s)
+  if (/profile_?5/i.test(v?.ExtendedVideoSubType ?? '')) return true
+  return v?.Codec?.toLowerCase() === 'hevc' && /10/.test(v.Profile ?? '') && (v.Width ?? 0) >= 3000 && !v.ColorTransfer && !v.ColorPrimaries && !/hdr|hlg|dolby/i.test(`${v.VideoRange} ${v.ExtendedVideoType}`)
+}
+/** Whether the TV can open this file, as far as the server's answer tells. It opens no disc images. */
+export const opens = (s?: MediaSource) => !/iso|bdmv|dvd/i.test(s?.Container ?? '') && !isProfile5(s)
 export function range(s?: MediaSource): 'SDR' | 'HDR' | 'Dolby Vision' {
   const v = video(s), x = `${v?.VideoRange ?? ''} ${v?.ExtendedVideoType ?? ''}`
-  return /dolby/i.test(x) ? 'Dolby Vision' : /hdr|hlg|hyper|hybrid/i.test(x) ? 'HDR' : 'SDR'
+  return /dolby/i.test(x) || isProfile5(s) ? 'Dolby Vision' : /hdr|hlg|hyper|hybrid/i.test(x) ? 'HDR' : 'SDR'
 }
 
-/** Orders files best first: the sharpest, then SDR when that is preferred, then the best subtitled, then the largest. */
-export function byQuality(a: MediaSource | undefined, b: MediaSource | undefined, preferSdr: boolean, subtitles: (s: MediaSource) => number): number {
-  const rank = (s?: MediaSource) => [['720p', '1080p', '4K'].indexOf(resolution(s)), preferSdr && range(s) === 'SDR' ? 1 : 0, s ? subtitles(s) : 0, s?.Size ?? 0]
+// ---- Sharpness ----
+// Resolution alone says little: a 4K file with the bits of a 1080p one has lost the detail that 4K
+// is for. So the picture is judged by the bits it has for its size. What a file was made from, such
+// as 4K enlarged from a 2K master, is not something the server knows.
+
+/** How far a codec's bits go, next to HEVC's. */
+const EFFICIENCY: Record<string, number> = { av1: 1.25, hevc: 1, vp9: 0.9, h264: 0.6, vc1: 0.5, mpeg4: 0.4, mpeg2video: 0.3 }
+/** HEVC bits a second that a 1080p film at 24 frames a second needs to keep its detail. */
+const ENOUGH = 5_000_000
+/** Bits beyond enough still add a little, up to this many times as much. */
+const PLENTY = 4
+
+/** No film is outside of these. A server that has the length or the size of a file wrong works out a rate that is. */
+const LEAST_BITS = 50_000, MOST_BITS = 200_000_000
+const likely = (bits = 0) => (bits > LEAST_BITS && bits < MOST_BITS ? bits : undefined)
+/** Bits a second of the whole file. */
+export const fileBitrate = (s?: MediaSource) => likely(s?.Bitrate) ?? (s?.Size && s.RunTimeTicks ? likely((s.Size * 8) / (s.RunTimeTicks / 1e7)) : undefined)
+/** Bits a second of the picture alone. Servers often give the whole file's rate as the picture's. */
+export function videoBitrate(s?: MediaSource): number | undefined {
+  const own = likely(video(s)?.BitRate), whole = fileBitrate(s)
+  if (own && (!whole || own < whole)) return own
+  if (!whole) return undefined
+  const sound = (s?.MediaStreams ?? []).reduce((n, m) => n + (m.Type === 'Audio' && !m.IsExternal ? m.BitRate ?? 0 : 0), 0)
+  return Math.max(whole - sound, whole / 2)
+}
+
+/** The detail a file can show, where 1 is a 1080p film with enough bits and 4 is the same in 4K. */
+export function sharpness(s?: MediaSource): number {
+  const v = video(s)
+  // Black bars, whether cut off or left in, and narrow pictures make no difference to the scale.
+  const width = Math.max(v?.Width ?? 0, ((v?.Height ?? 0) * 16) / 9), size = (width / 1920) ** 2
+  const bits = videoBitrate(s)
+  if (!size || !bits) return size
+  const fps = v?.RealFrameRate || v?.AverageFrameRate || 24
+  const fed = (bits * (EFFICIENCY[v?.Codec?.toLowerCase() ?? ''] ?? 1)) / (ENOUGH * size * Math.sqrt(Math.max(fps, 24) / 24))
+  // Too few bits cost more than fewer pixels would: the codec smears what it cannot afford. Squared, 4K
+  // needs twice the bits of 1080p to be as sharp. Measured on films that had 1.6 times and were softer.
+  return size * (fed < 1 ? fed ** 2 : Math.min(fed, PLENTY) ** 0.25)
+}
+
+/** The best that SD, 720p and 1080p files reach. A file counts as the resolution whose lesser it beats. */
+const BEST = [854, 1280, 1920].map((w) => (w / 1920) ** 2 * PLENTY ** 0.25)
+const level = (s?: MediaSource) => BEST.filter((x) => sharpness(s) > x).length
+
+/** Orders files best first: those the TV can open and the server knows, then those of no more than so many bits a second or as little above as can be, of these the sharpest, then among those about as sharp SDR when that is preferred, then the best subtitled. */
+export function byQuality(a: MediaSource | undefined, b: MediaSource | undefined, preferSdr: boolean, subtitles: (s: MediaSource) => number, most = Infinity): number {
+  const rank = (s?: MediaSource) => [opens(s) ? 1 : 0, video(s) ? 1 : 0, -Math.max(0, (fileBitrate(s) ?? 0) - most) || 0, level(s), preferSdr && range(s) === 'SDR' ? 1 : 0, s ? subtitles(s) : 0, sharpness(s), s?.Size ?? 0]
   const x = rank(a), y = rank(b), i = x.findIndex((v, k) => v !== y[k])
   return i < 0 ? 0 : y[i] - x[i]
 }
