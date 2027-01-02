@@ -97,12 +97,16 @@ export class Engine {
     return !!r?.returnValue
   }
 
-  /** Has the TV draw the nth embedded subtitle track itself, for image subtitles. Null turns it off. */
+  /**
+   * Has the TV draw the nth embedded subtitle track itself. Null turns it off. Text is set in the smallest of the TV's five
+   * sizes, 53 px on a 1080p screen, which player.css matches. Left alone the TV takes 75 px.
+   */
   async setNativeSubtitle(nth: number | null): Promise<boolean> {
     const mediaId = onTV ? await this.mediaId() : null
     if (!mediaId) return false
     const r = await luna('luna://com.webos.media/setSubtitleEnable', { mediaId, enable: nth !== null })
     if (nth === null || !r?.returnValue) return !!r?.returnValue
+    await luna('luna://com.webos.media/setSubtitleFontSize', { mediaId, fontSize: 0 })
     const picked = await luna('luna://com.webos.media/selectTrack', { mediaId, type: 'text', index: nth })
     if (!picked?.returnValue) void luna('luna://com.webos.media/setSubtitleEnable', { mediaId, enable: false })
     return !!picked?.returnValue

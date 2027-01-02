@@ -53,6 +53,17 @@ export function rank(s: MediaStream): number {
   return n + (s.IsForced ? 0.5 : 0)
 }
 
+/**
+ * Whether the labels leave open which Chinese track is which. Several with no name are also a sign that the languages were given
+ * out wrong: in such files "Chinese" has turned out to be Swedish, and Greek to be Chinese.
+ */
+export const unclear = (streams: MediaStream[]) => streams.filter((s) => chinese(s) && !s.IsForced && !s.Title?.trim()).length > 1
+/** How many of the Chinese and English tracks say what they are, from 0 to 1. */
+export function labeled(streams: MediaStream[]): number {
+  const ours = streams.filter((s) => rank(s) < 4)
+  return ours.length ? ours.filter((s) => s.Title?.trim()).length / ours.length : 0
+}
+
 const mixed = (text: string) => { const l = text.split('\n'); return l.some((x) => CJK.test(x)) && l.some((x) => /[a-z]{2}/i.test(x) && !CJK.test(x)) }
 
 /** True when a track turns out to carry both languages itself, whatever it is called. */

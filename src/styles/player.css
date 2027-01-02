@@ -13,22 +13,22 @@
 .player.full .fade { opacity: 1; }
 .player.peek .fade { opacity: .7; }
 
-/* Subtitles rise clear of the controls. */
-.player .lines { position: absolute; left: 160px; right: 160px; bottom: 76px; text-align: center; pointer-events: none; transition: transform 320ms var(--ease); will-change: transform; }
+/* Subtitles rise clear of the controls. Their size and place are those of the ones the TV draws itself, see engine.ts. */
+.player .lines { position: absolute; left: 160px; right: 160px; bottom: 108px; text-align: center; pointer-events: none; transition: transform 320ms var(--ease); will-change: transform; }
 /* No wide shadow: the TV takes long to blur it, for each new line. */
-.player .lines p { margin: 0; font-size: 46px; line-height: 1.3; font-weight: 600; color: #f4f4f4; text-shadow: 0 0 3px #000, 0 2px 4px rgba(0, 0, 0, .9); }
-.player .lines p.small { font-size: 32px; line-height: 1.35; font-weight: 550; }
+.player .lines p { margin: 0; font-size: 53px; line-height: 1.4; font-weight: 600; color: #f4f4f4; text-shadow: 0 0 3px #000, 0 2px 4px rgba(0, 0, 0, .9); }
+.player .lines p.small { font-size: 36px; line-height: 1.35; font-weight: 550; }
 /* Holds the English line's place while it is empty, so the Chinese above it never jumps. */
-.player .lines.two { padding-bottom: 43px; }
+.player .lines.two { padding-bottom: 49px; }
 .player .waiting { position: absolute; left: 0; right: 0; bottom: 84px; text-align: center; font-size: 26px; color: var(--text-2); text-shadow: 0 1px 6px #000; }
 .player.full .waiting { transform: translateY(-206px); }
-.player.full .lines { transform: translateY(-206px); }
+.player.full .lines { transform: translateY(-174px); }
 /* Clear of the time over the bar as well. */
-.player.peek .lines, .player.peek .waiting { transform: translateY(-124px); }
+.player.peek .lines { transform: translateY(-92px); } .player.peek .waiting { transform: translateY(-124px); }
 /* The card for the next episode reaches under long subtitles, so they go above it. */
-.player.near .lines { transform: translateY(-190px); }
-.player.near.full .lines { transform: translateY(-424px); }
-.player.near.peek .lines { transform: translateY(-314px); }
+.player.near .lines { transform: translateY(-158px); }
+.player.near.full .lines { transform: translateY(-392px); }
+.player.near.peek .lines { transform: translateY(-282px); }
 
 .player .osd { position: absolute; left: 80px; right: 80px; bottom: 56px; }
 .player .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 64px; margin-bottom: 26px; opacity: 0; transform: translateY(16px); transition: opacity 260ms var(--ease), transform 380ms var(--ease); will-change: transform, opacity; }

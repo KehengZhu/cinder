@@ -17,6 +17,8 @@ Versions follow [Semantic Versioning](https://semver.org/).
 - With more than four files, the version menu first shows those that differ in what they are good for: Best for You, Sharpest and Less Data. All Versions lists the rest, and says which ones the TV cannot open or may have to stop for.
 - A file that needs more than the line to the server carries is no longer the first choice. Cinder starts from 45 Mbps and learns from what you play: a film that plays on without a stop raises it, one that stops again and again lowers it.
 - The subtitle menu lists Chinese first, then English, then the other languages. A track you chose for the file yourself comes before them all.
+- Subtitles are the same size and in the same place whether Cinder or the TV draws them: smaller than the TV had them, a little larger than Cinder did.
+- Between files that look the same, the one whose Chinese and English subtitles say what they are plays first. A file with several unnamed Chinese tracks comes after them, since its languages are often labeled wrong. A file the TV refused comes last for a month.
 - The version menu lists the best first and shows the video bitrate of each file, as does the version button. A bitrate that cannot be right, because the server has the length of the file wrong, is worked out again or left out. Files that are otherwise alike show their names.
 
 ### Fixed
@@ -26,6 +28,7 @@ Versions follow [Semantic Versioning](https://semver.org/).
 - A file the TV cannot open no longer comes first: disc images, and Dolby Vision files of profile 5, which some servers call SDR. When the TV refuses a file all the same, Cinder plays another version of the title.
 - Subtitles inside a file show on servers that give out no text for them: the TV then draws them itself, in one language at a time.
 - A subtitle track you choose is remembered for that very file, so one whose languages are labeled wrong needs to be put right only once. Tracks with the same name are numbered.
+- Chinese subtitles show when a file has only another kind of Chinese than the one chosen last. A track chosen in a file with doubtful labels no longer changes the language looked for in others.
 - Subtitles kept on the TV are no longer mixed up between servers that use the same numbers for different files.
 
 ## 0.8.0 - 2027-01-01

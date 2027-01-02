@@ -7,10 +7,10 @@ import { beginSteadyMotion, endSteadyMotion } from '../platform/motion'
 import { onTV } from '../platform/webos'
 import { Engine } from '../player/engine'
 import { fitsScreen, RATES, realRate } from '../player/rates'
-import { chooseSource } from '../player/source'
+import { chooseSource, keepRefused } from '../player/source'
 import { describe, isHdr, keepTrack, keptTrack, streamsOf, trackKey } from '../player/tracks'
 import { findOnline, type Group, isChinese, isWhole, keepOnline, keptOnline, onlineCues, type OnlineProblem, onlineTrack, type OnlineTrack, problemOf } from '../player/online'
-import { chineseOf, englishOf, fallback, findPair, isBilingual, isText, layout, loadCues, rank, type Line, type Pair } from '../player/subtitles'
+import { chineseOf, englishOf, fallback, findPair, isBilingual, isText, layout, loadCues, rank, unclear, type Line, type Pair } from '../player/subtitles'
 import { Scrub } from '../player/scrub'
 import { whenCalm } from '../ui/calm'
 import { cuesAt, type Cue } from '../player/vtt'
@@ -263,7 +263,9 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
   function wantedSubtitle(streams: MediaStream[]): Pair | undefined {
     const want = settings().subtitleLang
     if (want === 'off') return
-    const one = want === 'dual' ? fallback(streams) : streams.filter((x) => trackKey(x) === want).sort((a, b) => +!!a.IsForced - +!!b.IsForced)[0]
+    const exact = streams.filter((x) => trackKey(x) === want).sort((a, b) => +!!a.IsForced - +!!b.IsForced)[0]
+    // One file says which Chinese it has and the next does not. Either is better than none.
+    const one = want === 'dual' ? fallback(streams) : exact ?? (/^(zh|zho|cmn|yue|simplified|traditional)\b/.test(want) ? fallback(streams.filter((x) => rank(x) < 3)) : undefined)
     return (want === 'dual' ? findPair(streams) : undefined) ?? (one && { main: one })
   }
 
@@ -485,7 +487,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
     ev('playing', () => {
       setBusy(false); setShown(true); setPaused(false)
       if (!started) { smoothFrom = video.currentTime; moved = performance.now() }
-      if (!started) { started = true; remember(item(), { item: item().Id, source: source()?.Id }); void report('start') }
+      if (!started) { started = true; if (refused.size) keepRefused(refused); remember(item(), { item: item().Id, source: source()?.Id }); void report('start') }
       if (!primed) { primed = true; prime() }
     })
     ev('play', () => { setPaused(false); poke(); void report('progress') })
@@ -555,6 +557,8 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
   const endsAt = createMemo<string>((old) => ((osd() !== 'hidden' && clock()) || !old ? t('endsAt', hour.format(Date.now() + (Math.max(0, length() - at()) / real(rate())) * 1000)) : old), '')
   /** A track of the file that was chosen by hand takes the place of one found online, also the next time. */
   const remembers = (s: MediaStream) => { keepOnline(source()!.Id, [onlineTrack(s)].filter((x) => !!x)); keepTrack(onServer(source()!.Id), onlineTrack(s) ? undefined : s.Index) }
+  /** The language to look for in other files. What a file with doubtful labels calls Greek says nothing about those. */
+  const languageOf = (s: MediaStream) => { const old = settings().subtitleLang; return rank(s) >= 4 && unclear(inFile()) ? (old === 'off' ? 'dual' : old) : trackKey(s) }
   const choices = (): Choice[] => {
     if (panel() === 'speed') return RATES.map((r) => ({ label: r === 1 ? t('normal') : `${r}×`, selected: r === rate(), pick: () => void changeRate(r) }))
     if (panel() === 'audio') return audios().map((x) => ({ label: x.label, detail: x.detail, selected: x.stream === audio(), pick: () => void changeAudio(x.stream, true) }))
@@ -562,7 +566,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
     return [
       { label: t('off'), selected: !subtitle(), pick: () => { updateSettings({ subtitleLang: 'off' }); void changeSubtitle(undefined, true) } },
       ...(pair() ? [{ label: t('dual'), selected: isPair(), pick: () => { keepTrack(onServer(source()!.Id)); updateSettings({ subtitleLang: 'dual' }); void changeSubtitle(pair()!.main, true, pair()!.second) } }] : []),
-      ...listed().map((x) => ({ label: x.label, detail: onlineTrack(x.stream) ? `${t('online')} · ${onlineTrack(x.stream)!.found.name}` : x.detail, selected: x.stream === subtitle() && !isPair(), pick: () => { remembers(x.stream); updateSettings({ subtitleLang: trackKey(x.stream) }); void changeSubtitle(x.stream, true) } })),
+      ...listed().map((x) => ({ label: x.label, detail: onlineTrack(x.stream) ? `${t('online')} · ${onlineTrack(x.stream)!.found.name}` : x.detail, selected: x.stream === subtitle() && !isPair(), pick: () => { remembers(x.stream); updateSettings({ subtitleLang: languageOf(x.stream) }); void changeSubtitle(x.stream, true) } })),
       // Few servers let their users download subtitles, so this is offered only to those with a key of their own.
       ...(settings().subtitleKey ? [{ label: t('findOnline'), stay: true, pick: () => void look() }] : []),
     ]
