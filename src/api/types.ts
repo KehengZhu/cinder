@@ -60,8 +60,8 @@ export interface MediaServer {
   similar(id: string, limit?: number): Promise<Item[]>
   /** What was played last, latest first: films, or the shows of the episodes. Titles hardly begun are left out. */
   played(type: 'Movie' | 'Series'): Promise<Item[]>
-  /** Every copy the server, or one library on it, has of these titles, in no order and with little more than their ids. Titles it lacks are left out. */
-  find(type: 'Movie' | 'Series', wanted: ProviderIds[], parentId?: string): Promise<Item[]>
+  /** Every copy the server, or one library on it, has of these titles, in no order and with little more than their ids. Titles it lacks are left out. The name on this server helps one that knows no ids. */
+  find(type: 'Movie' | 'Series', wanted: (ProviderIds & { name?: string })[], parentId?: string): Promise<Item[]>
   /** These items with people and, for films, files. */
   details(type: 'Movie' | 'Series', ids: string[]): Promise<Item[]>
   /** Every version of a film or show, the given one included. */

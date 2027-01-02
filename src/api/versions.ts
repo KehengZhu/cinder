@@ -135,11 +135,11 @@ const level = (s?: MediaSource) => BEST.filter((x) => sharpness(s) > x).length
 const VISIBLE = 1.15
 /**
  * Orders files best first: those the TV can open and the server knows, then those of no more than so many bits a second or as little
- * above as can be, of these the sharpest, then among those about as sharp SDR when that is preferred, then the best subtitled, then
+ * above as can be, then those the viewer can follow, of these the sharpest, then among those about as sharp SDR when that is preferred, then the best subtitled, then
  * the sharper again as far as it can be seen, then the best labeled.
  */
-export function byQuality(a: MediaSource | undefined, b: MediaSource | undefined, preferSdr: boolean, subtitles: (s: MediaSource) => number, most = Infinity, labels: (s: MediaSource) => number = () => 0): number {
-  const rank = (s?: MediaSource) => [opens(s) ? 1 : 0, video(s) ? 1 : 0, -Math.max(0, (fileBitrate(s) ?? 0) - most) || 0, level(s), preferSdr && range(s) === 'SDR' ? 1 : 0, s ? subtitles(s) : 0, Math.round(Math.log(sharpness(s) || 0.01) / Math.log(VISIBLE)), s ? labels(s) : 0, sharpness(s), s?.Size ?? 0]
+export function byQuality(a: MediaSource | undefined, b: MediaSource | undefined, preferSdr: boolean, subtitles: (s: MediaSource) => number, most = Infinity, labels: (s: MediaSource) => number = () => 0, follows: (s: MediaSource) => boolean = () => true): number {
+  const rank = (s?: MediaSource) => [opens(s) ? 1 : 0, video(s) ? 1 : 0, -Math.max(0, (fileBitrate(s) ?? 0) - most) || 0, s && follows(s) ? 1 : 0, level(s), preferSdr && range(s) === 'SDR' ? 1 : 0, s ? subtitles(s) : 0, Math.round(Math.log(sharpness(s) || 0.01) / Math.log(VISIBLE)), s ? labels(s) : 0, sharpness(s), s?.Size ?? 0]
   const x = rank(a), y = rank(b), i = x.findIndex((v, k) => v !== y[k])
   return i < 0 ? 0 : y[i] - x[i]
 }

@@ -7,10 +7,12 @@ import { beginSteadyMotion, endSteadyMotion } from '../platform/motion'
 import { onTV } from '../platform/webos'
 import { Engine } from '../player/engine'
 import { fitsScreen, RATES, realRate } from '../player/rates'
+import { Pictures } from '../player/pgs'
+import { containerOf, keepUnindexed, lend, loanOf } from '../player/lend'
 import { chooseSource, keepRefused } from '../player/source'
 import { describe, isHdr, keepTrack, keptTrack, streamsOf, trackKey } from '../player/tracks'
 import { findOnline, type Group, isChinese, isWhole, keepOnline, keptOnline, onlineCues, type OnlineProblem, onlineTrack, type OnlineTrack, problemOf } from '../player/online'
-import { chineseOf, englishOf, fallback, findPair, isBilingual, isText, layout, loadCues, rank, unclear, type Line, type Pair } from '../player/subtitles'
+import { CHINESE, chineseOf, englishOf, fallback, findPair, isBilingual, isText, layout, loadCues, rank, shows, unclear, type Line, type Pair } from '../player/subtitles'
 import { Scrub } from '../player/scrub'
 import { whenCalm } from '../ui/calm'
 import { cuesAt, type Cue } from '../player/vtt'
@@ -38,6 +40,8 @@ const STOPS = 3, SMOOTH_S = 600, SETTLED_MS = 15_000
 const MORE = 5, TRIES = 2
 /** How many other files of a title are tried when the TV refuses one. */
 const OTHERS = 2
+/** A start that fails after this long failed at the server: it gave up getting the file from where it is kept. That works a moment later. */
+const GATE_MS = 8000, STARTS = 3, ASKING_MS = 20_000
 
 // Speed carries over from one episode to the next, but not to the next thing chosen by hand.
 let carriedRate = 1
@@ -75,18 +79,25 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
   const wantedRate = carriedRate
   carriedRate = 1
   let canSteady = onTV, opened = false
-  let alive = true, started = false, primed = false, boosted = false, retried = false
-  let session = '', lastTime = p.start
+  let alive = true, warned = false, started = false, primed = false, boosted = false, retried = false
+  let session = '', address = '', lastTime = p.start
   /** Files of this title that the TV would not open. */
   const refused = new Set<string>()
+  /** Those of them the server failed to give, and how often a start of the present one was tried, and when last. */
+  const missed = new Set<string>()
+  let starts = 0, startedAt = 0, asking = false
   /** Where the film last started, was moved to or stopped for want of data, and how often the last happened. */
   let smoothFrom = 0, stops = 0, moved = 0
   let cues: Cue[] = [], under: Cue[] = [], drawn = '', warmed = false, nativeOn = false, subtitleJob = 0, onlineJob = 0
   let hideTimer = 0, settleTimer = 0
+  let pictures: Pictures | undefined, picturesIn!: HTMLDivElement
 
   const audios = createMemo(() => describe(source() ? streamsOf(source()!, 'Audio') : []))
   const inFile = () => (source() ? streamsOf(source()!, 'Subtitle') : [])
-  const subtitles = createMemo(() => describe([...online().map((x) => x.stream), ...inFile()]))
+  /** Files of this item, and the Chinese subtitles this one gets from another of them when it has none to show. */
+  const [files, setFiles] = createSignal<MediaSource[]>([]), [lent, setLent] = createSignal<MediaStream[]>([])
+  const tracks = () => [...inFile(), ...lent()]
+  const subtitles = createMemo(() => describe([...online().map((x) => x.stream), ...tracks()]))
   /** As the menu lists them: those found online, the one chosen by hand for this file, then by language. Names keep the numbers they have in the file. */
   const listed = () => {
     const mine = source() && keptTrack(onServer(source()!.Id)), place = (s: MediaStream) => (onlineTrack(s) ? -2 : s.Index === mine ? -1 : rank(s))
@@ -109,7 +120,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
     if (!s || (!started && kind !== 'start')) return Promise.resolve()
     return server().report(kind, {
       itemId: p.item.Id, sourceId: s.Id, playSessionId: session, positionTicks: lastTime * art.TICKS, paused: paused(), rate: real(rate()),
-      audioIndex: audio()?.Index, subtitleIndex: subtitle() && !onlineTrack(subtitle()!) ? subtitle()!.Index : -1,
+      audioIndex: audio()?.Index, subtitleIndex: subtitle() && !onlineTrack(subtitle()!) && !loanOf(subtitle()!) ? subtitle()!.Index : -1,
     }).catch(() => {})
   }
 
@@ -120,16 +131,37 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
       if (!alive) return
       const s = chooseSource((info.sources.length ? info.sources : full.MediaSources ?? []).filter((x) => !refused.has(x.Id) && (!refused.size || opens(x))), p.sourceId)
       setItem(full)
-      if (!s) return fail('cantPlay')
+      if (!s) return fail(missed.size ? 'failed' : 'cantPlay')
       if (refused.size) toast(t('otherVersion'))
       session = info.playSessionId
-      batch(() => { setSource(s); if (!opened) setOnline(keptOnline(s.Id)) })
+      const again = (x?: MediaStream) => (x && !onlineTrack(x) ? tracks().find((y) => y.Index === x.Index) : x)
+      batch(() => {
+        setSource(s); setFiles(info.sources); setLent(lend(s, info.sources))
+        // The tracks in use, as this answer has them.
+        setSubtitle(again); setLower(again)
+        if (!opened) setOnline(keptOnline(s.Id))
+      })
       setLength(art.seconds(s.RunTimeTicks ?? full.RunTimeTicks))
       // Asked for before the picture, so a slow server gets a head start.
       const w = firstSubtitle()
-      for (const x of [w?.main, w?.second]) if (x && isText(x)) cuesOf(x).catch(() => {})
-      engine.load(server().streamUrl(full.Id, s, session), startAt, canSteady && (rate() !== 1 || wantedRate !== 1))
+      for (const x of [w?.main, w?.second]) if (x && isText(x) && !loanOf(x)) cuesOf(x).catch(() => {})
+      address = server().streamUrl(full.Id, s, session)
+      starts++; startedAt = performance.now()
+      engine.load(address, startAt, canSteady && (rate() !== 1 || wantedRate !== 1))
     } catch { if (alive) fail('failed') }
+  }
+
+  /** After a start that failed: the same file when the server was at fault, else another one. */
+  async function startAgain(file: string, late: boolean) {
+    if (asking) return
+    asking = true; setBusy(true)
+    const answers = await fetch(address, { cache: 'no-store', headers: { Range: 'bytes=0-1' }, signal: AbortSignal.timeout(ASKING_MS) }).then((r) => { void r.body?.cancel(); return r.ok }, () => false)
+    asking = false
+    if (!alive) return
+    if ((late || !answers) && starts < STARTS) return void open(lastTime)
+    if (!answers) missed.add(file)
+    if (refused.size < OTHERS) { refused.add(file); starts = 0; return void open(lastTime) }
+    fail(answers ? 'cantPlay' : 'failed')
   }
 
   async function findNext() {
@@ -220,11 +252,31 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
     if (byHand) onlineJob++
     const current = () => alive && job === subtitleJob
     cues = []; under = []; setLines([]); setWaiting(false); setSubtitle(s); setLower(second)
+    pictures?.close(); pictures = undefined
     if (nativeOn) { nativeOn = false; await engine.setNativeSubtitle(null) }
     if (!s || !current()) return
-    if (!isText(s)) {
+    const loan = loanOf(s)
+    if (loan || !isText(s)) {
+      if (loan || shows(s, containerOf(source()!))) {
+        // The film starts on its own, so what it takes to read the file's index is only told once it does.
+        const mine = pictures = new Pictures(picturesIn), slow = window.setTimeout(() => { if (current()) setWaiting(true) }, STOPGAP_MS)
+        const ok = await (loan ? mine.open(server().streamUrl(p.item.Id, loan.source, session), loan.nth) : mine.open(address, inFile().filter((x) => !x.IsExternal).indexOf(s)))
+        clearTimeout(slow)
+        if (!current()) return mine.close()
+        setWaiting(false)
+        if (ok) return
+        mine.close(); pictures = undefined
+        if (ok === false) {
+          // Known for the next time. Until then another file may have them.
+          keepUnindexed(loan?.source ?? source()!)
+          setLent(lend(source()!, files()))
+          const other = rank(s) < 3 && fallback(lent(), settings().subtitleLang === 'dual')
+          if (other) return changeSubtitle(other, byHand)
+        }
+        if (loan) { setSubtitle(undefined); return toast(t('subtitlesFailed')) }
+      }
       const ok = await native(s)
-      if (ok) nativeOn = true
+      if (ok) { nativeOn = true; if (current() && (byHand || !warned)) { warned = true; toast(t('pictureSubtitles')) } }
       else if (current()) { setSubtitle(undefined); if (byHand) toast(t('subtitlesFailed')) }
       return
     }
@@ -257,24 +309,28 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
     } finally { clearTimeout(stopgap); if (current()) setWaiting(false) }
   }
 
-  const pair = createMemo(() => findPair(subtitles().map((x) => x.stream)))
+  // A track from another file is shown by itself.
+  const pair = createMemo(() => findPair(subtitles().map((x) => x.stream).filter((x) => !loanOf(x))))
   const isPair = () => { const d = pair(); return !!d && subtitle() === d.main && (!d.second || !!lower()) }
   /** The remembered choice as tracks of this file. */
-  function wantedSubtitle(streams: MediaStream[]): Pair | undefined {
+  function wantedSubtitle(streams: MediaStream[], others: MediaStream[] = []): Pair | undefined {
     const want = settings().subtitleLang
     if (want === 'off') return
-    const exact = streams.filter((x) => trackKey(x) === want).sort((a, b) => +!!a.IsForced - +!!b.IsForced)[0]
-    // One file says which Chinese it has and the next does not. Either is better than none.
-    const one = want === 'dual' ? fallback(streams) : exact ?? (/^(zh|zho|cmn|yue|simplified|traditional)\b/.test(want) ? fallback(streams.filter((x) => rank(x) < 3)) : undefined)
+    if (others.length && (want === 'dual' || CHINESE.test(want))) return { main: fallback(others, want === 'dual')! }
+    // Plain Chinese says nothing about which, so the one named Simplified comes before one that is called no more than that.
+    const exact = CHINESE.test(want) && !/^(simplified|traditional)$/.test(want) ? undefined : streams.filter((x) => trackKey(x) === want).sort((a, b) => +!!a.IsForced - +!!b.IsForced || +isText(b) - +isText(a))[0]
+    // One file says which Chinese it has and the next does not. Either is better than none, and than pictures, which the TV may not draw.
+    const near = want === 'dual' ? fallback(streams, true) : CHINESE.test(want) ? fallback(streams.filter((x) => rank(x) < 3)) : undefined
+    const one = exact && (isText(exact) || !near || !isText(near)) ? exact : near
     return (want === 'dual' ? findPair(streams) : undefined) ?? (one && { main: one })
   }
 
   /** What the film starts with. What was found online for this very file comes before what is in it. */
   function firstSubtitle(): Pair | undefined {
     const mine = online(), main = mine.find((x) => isChinese(x.found)) ?? mine[0], want = settings().subtitleLang
-    const own = want === 'off' ? undefined : inFile().find((x) => x.Index === keptTrack(onServer(source()!.Id)))
+    const own = want === 'off' ? undefined : tracks().find((x) => x.Index === keptTrack(onServer(source()!.Id)))
     if (own) return { main: own }
-    if (!main || want === 'off') return wantedSubtitle(inFile())
+    if (!main || want === 'off') return wantedSubtitle(inFile(), lent())
     if (want === 'dual' && !isChinese(main.found)) { const zh = chineseOf(inFile()); return zh ? { main: zh, second: main.stream } : { main: main.stream } }
     return { main: main.stream, second: want === 'dual' ? mine.find((x) => !isChinese(x.found))?.stream ?? englishOf(inFile()) : undefined }
   }
@@ -487,7 +543,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
     ev('playing', () => {
       setBusy(false); setShown(true); setPaused(false)
       if (!started) { smoothFrom = video.currentTime; moved = performance.now() }
-      if (!started) { started = true; if (refused.size) keepRefused(refused); remember(item(), { item: item().Id, source: source()?.Id }); void report('start') }
+      if (!started) { started = true; if (refused.size) keepRefused([...refused].filter((x) => !missed.has(x))); remember(item(), { item: item().Id, source: source()?.Id }); void report('start') }
       if (!primed) { primed = true; prime() }
     })
     ev('play', () => { setPaused(false); poke(); void report('progress') })
@@ -508,8 +564,8 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
       if (engine.steady) { canSteady = false; reopen(false); return }
       // A dropped connection gets one fresh start from where it was.
       if (started && !retried) { retried = true; primed = false; nativeOn = false; void open(lastTime); return }
-      if (!started && source() && refused.size < OTHERS) { refused.add(source()!.Id); void open(lastTime); return }
-      fail(started ? 'failed' : 'cantPlay')
+      if (started || !source()) return fail(started ? 'failed' : 'cantPlay')
+      void startAgain(source()!.Id, performance.now() - startedAt > GATE_MS)
     })
 
     const tick = setInterval(() => {
@@ -520,7 +576,8 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
       if (now > 0) lastTime = nudger.active ? now : target() ?? now
       // Nothing on screen shows less than a second.
       if (Math.floor(now) !== Math.floor(time())) setTime(now)
-      const top = cues.length ? cuesAt(cues, now) : '', low = lower() && cues.length ? cuesAt(under, now) : ''
+      pictures?.at(now)
+      const top = cues.length ? cuesAt(cues, now) : pictures?.text ?? '', low = lower() && cues.length ? cuesAt(under, now) : ''
       if (`${top}|${low}` !== drawn) { drawn = `${top}|${low}`; setLines(layout(top, low)) }
       if (now > length() * WARM_NEXT_AT) void warmNext()
     }, 100)
@@ -542,6 +599,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
   onCleanup(() => {
     alive = false
     subtitleJob++
+    pictures?.close()
     nudger.drop(); clearTimeout(hideTimer); clearTimeout(settleTimer)
     const stopped = report('stop')
     engine.unload()
@@ -566,7 +624,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
     return [
       { label: t('off'), selected: !subtitle(), pick: () => { updateSettings({ subtitleLang: 'off' }); void changeSubtitle(undefined, true) } },
       ...(pair() ? [{ label: t('dual'), selected: isPair(), pick: () => { keepTrack(onServer(source()!.Id)); updateSettings({ subtitleLang: 'dual' }); void changeSubtitle(pair()!.main, true, pair()!.second) } }] : []),
-      ...listed().map((x) => ({ label: x.label, detail: onlineTrack(x.stream) ? `${t('online')} · ${onlineTrack(x.stream)!.found.name}` : x.detail, selected: x.stream === subtitle() && !isPair(), pick: () => { remembers(x.stream); updateSettings({ subtitleLang: languageOf(x.stream) }); void changeSubtitle(x.stream, true) } })),
+      ...listed().map((x) => ({ label: x.label, detail: onlineTrack(x.stream) ? `${t('online')} · ${onlineTrack(x.stream)!.found.name}` : loanOf(x.stream) ? `${t('lent')} · ${x.detail}` : x.detail, selected: x.stream === subtitle() && !isPair(), pick: () => { remembers(x.stream); updateSettings({ subtitleLang: languageOf(x.stream) }); void changeSubtitle(x.stream, true) } })),
       // Few servers let their users download subtitles, so this is offered only to those with a key of their own.
       ...(settings().subtitleKey ? [{ label: t('findOnline'), stay: true, pick: () => void look() }] : []),
     ]
@@ -577,6 +635,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
       <video ref={video} preload="auto" />
       <div class="cover"><Img src={art.backdrop(p.item)} /></div>
       <div class="sink" ref={sink} tabIndex={-1} data-autofocus />
+      <div class="pictures" ref={picturesIn} />
       <div class="lines" classList={{ two: !!lower() && !lines().some((l) => l.small) }}><For each={lines()}>{(l) => <p classList={{ small: l.small }}>{l.text}</p>}</For></div>
       <Show when={waiting() && shown()}><div class="waiting">{t('loadingSubtitles')}</div></Show>
       <Show when={busy() && !problem()}><div class="wheel" /></Show>
@@ -630,7 +689,7 @@ export default function Player(p: { item: Item; start: number; sourceId?: string
           <h1>{art.title(item())}</h1>
           <p>{t(problem()!)}</p>
           <div class="answers" data-group="row">
-            <Show when={problem() === 'failed'}><Press class="answer" onPress={() => { retried = false; primed = false; focus(sink); void open(lastTime) }}>{t('retry')}</Press></Show>
+            <Show when={problem() === 'failed'}><Press class="answer" onPress={() => { retried = false; primed = false; starts = 0; if (!started) { refused.clear(); missed.clear() } focus(sink); void open(lastTime) }}>{t('retry')}</Press></Show>
             <Press class="answer" onPress={() => pop()}>{t('back')}</Press>
           </div>
         </div>

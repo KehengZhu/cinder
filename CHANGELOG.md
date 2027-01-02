@@ -9,6 +9,9 @@ Versions follow [Semantic Versioning](https://semver.org/).
 - Remove from Continue Watching: hold OK on a card in that row, or use the new button on the title's page, which also puts it back. Your place in it is kept, and it returns once you play it again. For a show, the next episode does not take its place.
 - Several servers: **Settings** lists every server you signed in to, and OK switches to one without asking for the password again. **Add Server** signs in to another, or to the same one as someone else. Hold OK on a server to remove it. This takes the place of Sign Out.
 - Episodes with several files: the version button on a show's page lists those of the episode it plays next, and holding OK on any episode lists those of that one and plays the one you choose. A choice stays with its episode.
+- Subtitles that are pictures (PGS), as discs have them, show in MKV files. The TV accepts them but draws nothing, so Cinder reads them from the file and draws them itself. That needs an index of them in the file, which some files lack.
+- A sharp file without Chinese subtitles can take them from another version of the same title, if that is an MKV file of the same length. The version menu and the subtitle menu say so.
+- Recommendations and the rows of a library work on servers that ignore the ids they are asked for, when the numbers of their titles are made from those of TMDB.
 
 ### Changed
 
@@ -18,6 +21,7 @@ Versions follow [Semantic Versioning](https://semver.org/).
 - A file that needs more than the line to the server carries is no longer the first choice. Cinder starts from 45 Mbps and learns from what you play: a film that plays on without a stop raises it, one that stops again and again lowers it.
 - The subtitle menu lists Chinese first, then English, then the other languages. A track you chose for the file yourself comes before them all.
 - Subtitles are the same size and in the same place whether Cinder or the TV draws them: smaller than the TV had them, a little larger than Cinder did.
+- A file you can follow comes before a sharper one you cannot: with subtitles in your language that show, burned into the picture as its name says, or spoken in it. The version menu marks subtitles that may not show, the player says so, and text comes before pictures in the subtitle menu.
 - Between files that look the same, the one whose Chinese and English subtitles say what they are plays first. A file with several unnamed Chinese tracks comes after them, since its languages are often labeled wrong. A file the TV refused comes last for a month.
 - The version menu lists the best first and shows the video bitrate of each file, as does the version button. A bitrate that cannot be right, because the server has the length of the file wrong, is worked out again or left out. Files that are otherwise alike show their names.
 
@@ -26,6 +30,7 @@ Versions follow [Semantic Versioning](https://semver.org/).
 - When the title you come back from has left the page, focus goes to the one next to it instead of the tabs at the top.
 - Home, the recommendations and the rows of a library no longer stay empty on servers that act like Emby but look up titles by id in another place.
 - A file the TV cannot open no longer comes first: disc images, and Dolby Vision files of profile 5, which some servers call SDR. When the TV refuses a file all the same, Cinder plays another version of the title.
+- A film starts although the server needs a second try to get its file from where it is kept. Before, the player said that the TV cannot play it, and the file came last for a month.
 - Subtitles inside a file show on servers that give out no text for them: the TV then draws them itself, in one language at a time.
 - A subtitle track you choose is remembered for that very file, so one whose languages are labeled wrong needs to be put right only once. Tracks with the same name are numbered.
 - Chinese subtitles show when a file has only another kind of Chinese than the one chosen last. A track chosen in a file with doubtful labels no longer changes the language looked for in others.

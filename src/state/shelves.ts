@@ -41,7 +41,7 @@ async function workOut(v: Item, k: string) {
   const who = user(), full = isFull(), kinds = KINDS.filter((kind) => !v.CollectionType || types(v) === kind), place = placeOnLists()
   await ratingsIn
   const listed = merge(pool()).map((i) => ({ i, n: place(i) ?? Infinity })).sort((a, b) => a.n - b.n).map((x) => x.i)
-  const [stamp, ...found] = await Promise.all([stampOf(v), ...kinds.map((kind) => server().find(kind, listed.filter((i) => i.Type === kind).slice(0, ASKED).map(ids), v.Id))])
+  const [stamp, ...found] = await Promise.all([stampOf(v), ...kinds.map((kind) => server().find(kind, listed.filter((i) => i.Type === kind).slice(0, ASKED).map((i) => ({ ...ids(i), name: i.Name })), v.Id))])
   const copies = new Map(merge(found.flat()).map((i) => [identity(i), i]))
   // The lists' own titles have all that a row shows. What was found adds the date and whether it was watched.
   const here = listed.flatMap((i): Item[] => { const c = copies.get(identity(i)); return c ? [{ ...i, Id: c.Id, PremiereDate: c.PremiereDate, UserData: c.UserData }] : [] })

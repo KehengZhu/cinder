@@ -4,12 +4,19 @@ import { trackKey } from './tracks'
 import { parseVtt, type Cue } from './vtt'
 
 const CJK = /[\u3400-\u9fff\uf900-\ufaff]/
-const TWO_IN_ONE = /双语|雙語|简英|簡英|繁英|中英|bilingual|\b(chs|cht|sc|tc)\s*[&+_. -]\s*eng?\b/i
+const TWO_IN_ONE = /双语|雙語|简英|簡英|繁英|中英|bilingual|\b(chs|cht|sc|tc)\s*[&+_./ -]\s*eng?\b/i
+const BURNED = /内嵌|內嵌|硬字|中字|\bhard-?subs?\b|\bhc\b/i
 const name = (s: MediaStream) => `${s.Title ?? ''} ${s.DisplayTitle ?? ''}`
 
 export const isText = (s: MediaStream) => s.IsTextSubtitleStream !== false && !/pgs|dvd|dvb|vob/i.test(s.Codec ?? '')
-const chinese = (s: MediaStream) => /^(zh|zho|cmn|yue|simplified|traditional)\b/.test(trackKey(s)) || /中文|chinese/i.test(name(s))
+/** Whether Cinder can show this track of this file: text, or the pictures of a disc, which it reads from a Matroska file itself, see pgs.ts. */
+export const shows = (s: MediaStream, container = '') => isText(s) || (/pgs/i.test(s.Codec ?? '') && !s.IsExternal && /mkv|matroska/i.test(container))
+export const CHINESE = /^(zh|zho|cmn|yue|simplified|traditional)\b/
+const chinese = (s: MediaStream) => CHINESE.test(trackKey(s)) || /中文|chinese/i.test(name(s))
 const english = (s: MediaStream) => !chinese(s) && (/^en/.test(trackKey(s)) || /english|英文|英语|英語/i.test(name(s)))
+
+/** Forced tracks hold only a few lines, signs and such. One with both languages is a whole one that was marked wrong. */
+export const whole = (s: MediaStream) => !s.IsForced || TWO_IN_ONE.test(name(s))
 
 export interface Pair { main: MediaStream; second?: MediaStream }
 
@@ -35,10 +42,10 @@ export function findPair(streams: MediaStream[]): Pair | undefined {
   return main && second ? { main, second } : undefined
 }
 
-/** What to show when the pair isn't there: Chinese alone, else English. */
-export const fallback = (streams: MediaStream[]) => {
-  const full = streams.filter((s) => !s.IsForced)
-  return full.find((s) => trackKey(s) === 'simplified') ?? full.find(chinese) ?? full.find(english)
+/** What to show when the pair isn't there: Chinese alone, else English. Text first. Both languages in one track come first when wanted. */
+export const fallback = (streams: MediaStream[], both = false) => {
+  const full = streams.filter(whole), best = (l: MediaStream[]) => (both ? l.find((s) => TWO_IN_ONE.test(name(s)) && !/繁/.test(name(s))) : undefined) ?? l.find((s) => trackKey(s) === 'simplified') ?? l.find(chinese) ?? l.find(english)
+  return best(full.filter(isText)) ?? best(full)
 }
 
 /** Which of the two languages a file has subtitles in, image subtitles included. */
@@ -47,10 +54,10 @@ export function languages(streams: MediaStream[]): 'dual' | 'zh' | 'en' | 'none'
   return streams.some((s) => TWO_IN_ONE.test(name(s))) || (zh && en) ? 'dual' : zh ? 'zh' : en ? 'en' : 'none'
 }
 
-/** The place of a track in the menu: Simplified Chinese, other Chinese, English, then tracks of no known language and the rest. */
+/** The place of a track in the menu: Simplified Chinese, other Chinese, English, then tracks of no known language and the rest. Text comes before pictures. */
 export function rank(s: MediaStream): number {
   const k = trackKey(s), n = k === 'simplified' ? 0 : chinese(s) ? (k === 'traditional' ? 2 : 1) : english(s) ? 3 : k ? 5 : 4
-  return n + (s.IsForced ? 0.5 : 0)
+  return n + (s.IsForced ? 0.5 : isText(s) ? 0 : 0.3)
 }
 
 /**
@@ -58,6 +65,17 @@ export function rank(s: MediaStream): number {
  * out wrong: in such files "Chinese" has turned out to be Swedish, and Greek to be Chinese.
  */
 export const unclear = (streams: MediaStream[]) => streams.filter((s) => chinese(s) && !s.IsForced && !s.Title?.trim()).length > 1
+/**
+ * Whether someone who wants subtitles of this kind can follow the film: it has some that can be shown, is spoken in that
+ * language, or has them burned into the picture, which only its name tells.
+ */
+export function readable(streams: MediaStream[], want: string, container = '', file = ''): boolean {
+  if (want === 'off') return true
+  const some = streams.filter((s) => s.Type === 'Subtitle' && shows(s, container) && whole(s)), sound = streams.filter((s) => s.Type === 'Audio'), first = sound.find((s) => s.IsDefault) ?? sound[0]
+  const fits = (s: MediaStream) => (want === 'dual' || CHINESE.test(want) ? chinese(s) : /^en/.test(want) ? english(s) : trackKey(s) === want)
+  const spoken = !!first && (want === 'dual' || CHINESE.test(want) ? /^(zh|zho|cmn|yue|mandarin|cantonese)\b/.test(trackKey(first)) : fits(first))
+  return some.some(fits) || spoken || ((want === 'dual' || CHINESE.test(want)) && BURNED.test(file))
+}
 /** How many of the Chinese and English tracks say what they are, from 0 to 1. */
 export function labeled(streams: MediaStream[]): number {
   const ours = streams.filter((s) => rank(s) < 4)

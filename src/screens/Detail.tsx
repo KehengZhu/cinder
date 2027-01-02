@@ -1,10 +1,11 @@
 import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, onMount, Show, untrack } from 'solid-js'
-import type { Item, MediaSource } from '../api/types'
+import type { Item, MediaSource, MediaStream } from '../api/types'
 import { fileBitrate, handPicked, opens, range, remember, remembered, resolution, type Version, videoBitrate } from '../api/versions'
 import { focusWhen } from '../App'
 import { focus, isBack, isOff, KEY, onKeys } from '../nav/focus'
+import { canLend, containerOf } from '../player/lend'
 import { better, sharper } from '../player/source'
-import { languages } from '../player/subtitles'
+import { languages, shows } from '../player/subtitles'
 import { streamsOf } from '../player/tracks'
 import { libraryVersion, push, server, toast, touchFavorites, touchLibrary } from '../state/app'
 import { hide, isHidden, standsFor, unhide } from '../state/home'
@@ -18,12 +19,16 @@ import { Backdrop, type Choice, Credits, Facts, Icon, Img, Menu, Press, Scroller
 const SUBTITLES = { dual: 'dualSubs', zh: 'zhSubs', en: 'enSubs', none: 'noSubs' } as const
 /** The film may know its length when the file has it wrong. */
 const mbps = (v: Version) => { const b = videoBitrate(v.source) ?? videoBitrate(v.source && { ...v.source, RunTimeTicks: v.item.RunTimeTicks }); return b && `${(b / 1e6).toFixed(1)} Mbps` }
-const spoken = (s: MediaSource) => languages(streamsOf(s, 'Subtitle'))
+/** The languages of the subtitles, whether there are more as pictures that may not show, and whether another file of the item has Chinese ones to lend. */
+function spoken(s: MediaSource, others: MediaSource[] = []): string {
+  const all = streamsOf(s, 'Subtitle'), seen = (x: MediaStream) => shows(x, containerOf(s)), text = languages(all.filter(seen)), lent = others.some((x) => canLend(s, x)), more = !lent && languages(all) !== text
+  return [(text !== 'none' || !(more || lent)) && t(SUBTITLES[text]), lent && t('lentSubs'), more && t('pictureOnly', t(SUBTITLES[languages(all.filter((x) => !seen(x)))]))].filter(Boolean).join(' · ')
+}
 /** A server that has not looked into a file yet knows only its name. */
 const label = (v: Version) => (resolution(v.source) ? [resolution(v.source), range(v.source), v.item.Type !== 'Series' && mbps(v)].filter(Boolean).join(' · ') : (v.item.Type !== 'Series' && v.source?.Name) || v.item.Name)
 const about = (v: Version) => [
   v.episodes && t('episodeCount', v.episodes), v.source?.MediaStreams?.find((m) => m.Type === 'Video')?.Codec?.toUpperCase(),
-  v.item.Type !== 'Series' && (v.source?.Size ?? 0) > PLACEHOLDER && `${(v.source!.Size! / 1e9).toFixed(1)} GB`, v.source?.MediaStreams?.length && t(SUBTITLES[spoken(v.source)]),
+  v.item.Type !== 'Series' && (v.source?.Size ?? 0) > PLACEHOLDER && `${(v.source!.Size! / 1e9).toFixed(1)} GB`, v.source?.MediaStreams?.length && spoken(v.source, v.item.MediaSources),
 ].filter(Boolean).join(' · ')
 /** These versions as a menu shows them. Files that are alike in everything else are told apart by name. */
 const choicesOf = (list: Version[], selected: Version | undefined, pick: (v: Version) => void) => list.map((v): Choice => {
@@ -121,7 +126,10 @@ export default function Detail(p: { item: Item }) {
   const [versions] = createResource(() => loading)
   const [picked, setPicked] = createSignal<string>()
   /** Best first. */
-  const ranked = createMemo(() => [...(versions.latest ?? [])].sort((a, b) => (b.episodes ?? 0) - (a.episodes ?? 0) || better(a.source, b.source)))
+  const ranked = createMemo(() => {
+    const all = versions.latest ?? [], order = better(...new Set(all.map((v) => v.item.MediaSources ?? [])))
+    return [...all].sort((a, b) => (b.episodes ?? 0) - (a.episodes ?? 0) || order(a.source, b.source))
+  })
   const version = createMemo(() => {
     const list = ranked()
     if (!list.length) return undefined
@@ -182,7 +190,10 @@ export default function Detail(p: { item: Item }) {
   const start = () => art.seconds(what()?.UserData?.PlaybackPositionTicks)
 
   // An episode can have several files of its own, whichever copy of the show it is in. Lists of episodes leave them out.
-  const filesOf = async (e: Item) => ((e.MediaSources ? e : await server().item(e.Id)).MediaSources ?? []).map((source): Version => ({ key: source.Id, item: e, source })).sort((a, b) => better(a.source, b.source))
+  const filesOf = async (e: Item) => {
+    const MediaSources = (e.MediaSources ? e : await server().item(e.Id)).MediaSources ?? [], order = better(MediaSources)
+    return MediaSources.map((source): Version => ({ key: source.Id, item: { ...e, MediaSources }, source })).sort((a, b) => order(a.source, b.source))
+  }
   const fileIn = (e: Item, list: Version[]) => list.find((v) => v.key === handPicked(e)) ?? list[0]
   const keepFile = (v: Version) => remember(v.item, { item: v.item.Id, source: v.key, byHand: true })
   const [own] = createResource(createMemo(() => (isShow ? what()?.Id : undefined)), () => filesOf(what()!).catch(() => [] as Version[]))

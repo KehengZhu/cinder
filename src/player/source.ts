@@ -3,12 +3,14 @@ import type { MediaSource } from '../api/types'
 import { byQuality } from '../api/versions'
 import { onServer, settings } from '../state/app'
 import { limit } from '../state/speed'
-import { labeled, languages, unclear } from './subtitles'
+import { canLend, containerOf } from './lend'
+import { CHINESE, labeled, languages, readable, shows, unclear } from './subtitles'
 import { streamsOf } from './tracks'
 
 const LANGUAGE_RANK = { none: 0, en: 1, zh: 2, dual: 3 }
-/** How well a file's subtitles serve this viewer. Languages that may be wrong are still better than one language less. */
-const subtitles = (s: MediaSource) => { const all = streamsOf(s, 'Subtitle'); return LANGUAGE_RANK[languages(all)] - (unclear(all) ? 0.5 : 0) }
+/** How well a file's subtitles serve this viewer. Languages that may be wrong are still better than one language less, and those that may not show than nothing. */
+const subtitles = (s: MediaSource) => { const all = streamsOf(s, 'Subtitle'); return LANGUAGE_RANK[languages(all.filter((x) => shows(x, containerOf(s))))] - (unclear(all) ? 0.5 : 0) + LANGUAGE_RANK[languages(all)] / 10 }
+const follows = (s: MediaSource) => readable(s.MediaStreams ?? [], settings().subtitleLang, containerOf(s), s.Name)
 const labels = (s: MediaSource) => labeled(streamsOf(s, 'Subtitle'))
 
 // ---- Files the TV refused ----
@@ -23,10 +25,14 @@ export function keepRefused(files: Iterable<string>) {
   try { localStorage.setItem(KEY, JSON.stringify([...bad].slice(-KEEP))) } catch { /* Full. It is tried again next time. */ }
 }
 
-/** Sorts files best first. */
-export const better = (a?: MediaSource, b?: MediaSource) => +wasRefused(a) - +wasRefused(b) || byQuality(a, b, settings().preferSdr, subtitles, limit(), labels)
+/** How to sort the files of one title best first, given those of each of its items. One that has no subtitles to show may get them from another of the same item. */
+export function better(...items: MediaSource[][]): (a?: MediaSource, b?: MediaSource) => number {
+  const zh = CHINESE.test(settings().subtitleLang) || settings().subtitleLang === 'dual'
+  const followed = new Set(items.flatMap((list) => list.filter((s) => follows(s) || (zh && list.some((x) => canLend(s, x))))))
+  return (a, b) => +wasRefused(a) - +wasRefused(b) || byQuality(a, b, settings().preferSdr, subtitles, limit(), labels, (s) => followed.has(s))
+}
 /** Sorts by the picture alone, whatever the line can carry. */
 export const sharper = (a?: MediaSource, b?: MediaSource) => byQuality(a, b, false, () => 0)
 
 export const chooseSource = (sources: MediaSource[], wanted?: string): MediaSource | undefined =>
-  sources.find((s) => s.Id === wanted) ?? [...sources].sort(better)[0]
+  sources.find((s) => s.Id === wanted) ?? [...sources].sort(better(sources))[0]

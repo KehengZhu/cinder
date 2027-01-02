@@ -1,6 +1,7 @@
+import type { ProviderIds } from './charts'
 import type { FoundSubtitle, Item, ItemPage, LibraryQuery, MediaServer, MediaSource, PlaybackReport, Session } from './types'
 import { deviceProfile } from './profile'
-import { identity, merge, providerId, type Version } from './versions'
+import { identity, ids as idsOf, merge, providerId, type Version } from './versions'
 
 // Some servers only admit clients on a whitelist, keyed on the name in the authorization header.
 // Cinder reports a widely recognized player name so those servers accept it; only the name sent
@@ -9,6 +10,18 @@ const CLIENT = 'Infuse'
 const VERSION = __VERSION__
 /** Items asked for in one request, so that no address gets too long and no answer too large. */
 const BATCH = 40, AT_ONCE = 3
+/**
+ * Some servers that only act like Emby take no notice of the provider ids they are asked for, and answer with just any titles.
+ * When the id of every one of these is its TMDB number behind the same few digits, each title can be asked for by itself. That
+ * takes a request each, so there are limits: how many at once, how many for a kind, and for the rows of one library how many
+ * are asked for, how many are enough, and after how many without a single one it is given up.
+ */
+const NUMBERED_KEY = 'cinder.numbered', STRANGERS = 5, SINGLES = 4, MOST_SINGLES = 100, MOST_IN_LIBRARY = 60, ENOUGH_IN_LIBRARY = 30, HOPELESS = 24
+/** So many looked for and none found: the server has changed its ids. How long what was read stands for the same question. */
+const NONE_OF = 20, SAME_MS = 300_000
+type Kind = 'Movie' | 'Series'
+type Numbered = Partial<Record<Kind, string | null>>
+const allNumbered = (): Record<string, Numbered> => { try { return JSON.parse(localStorage.getItem(NUMBERED_KEY) ?? '{}') } catch { return {} } }
 /** The part of a title that has to be played for it to count as watched. */
 const BEGUN = 0.1
 /** How long a server may take to get a subtitle, and how often it is asked whether a new one is there. */
@@ -102,14 +115,78 @@ export function createEmby(s: Session, onExpired: () => void, left: AbortSignal)
   }
   // Some servers that only act like Emby take no notice of Ids in a user's items, and answer with their libraries. In the items of all they do.
   let idsIn = `${U}/Items`
-  const withIds = (ids: string[], Fields: string) => inBatches(ids, async (some) => {
-    const ask = async (path: string) => (await items(call(`${path}${q({ Ids: some.join(','), Fields })}`))).filter((i) => some.includes(i.Id))
-    const found = await ask(idsIn)
+  const withIds = async (ids: string[], Fields: string, single = once) => (oneByOne ? each(ids, single) : inBatches(ids, async (some) => {
+    const ask = (path: string) => items(call(`${path}${q({ Ids: some.join(','), Fields })}`)), ours = (l: Item[]) => l.filter((i) => some.includes(i.Id))
+    const all = await ask(idsIn), found = ours(all)
     if (found.length || idsIn === '/Items') return found
-    const other = await ask('/Items')
+    const rest = await ask('/Items').catch((e) => { if (isMissing(e)) return; throw e }), other = ours(rest ?? [])
     if (other.length) idsIn = '/Items'
+    // Neither place takes notice of them.
+    else if (all.length && (!rest || rest.length)) { oneByOne = true; return each(some, single) }
     return other
-  })
+  }))
+
+  // ---- Titles one by one ----
+  const isMissing = (e: unknown) => e instanceof HttpError && e.status === 404
+  const alone = (id: string) => call<Item>(`${U}/Items/${id}`).catch((e): undefined => { if (!isMissing(e)) throw e })
+  /** Asks for each of these, until enough are found or there is no hope of any. A few may fail. */
+  const each = async <T>(all: T[], get: (x: T) => Promise<Item | undefined>, enough = Infinity, hopeless = Infinity) => {
+    const out: (Item | undefined)[] = [], errors: unknown[] = [], may = all.length / 4
+    let n = 0, found = 0
+    await Promise.all(Array.from({ length: SINGLES }, async () => {
+      while (n < all.length && found < enough && (found || n < hopeless) && errors.length <= may) { const at = n++; try { if ((out[at] = await get(all[at]))) found++ } catch (e) { errors.push(e) } }
+    }))
+    if (errors.length > may) throw errors[0]
+    return out.filter((i) => !!i)
+  }
+  // The rows look for a title and then ask for its details. The answer to the first has both.
+  const lately = new Map<string, Item | undefined>()
+  /** Found in a library, whose page lists these first. Each is good for one time, since it may be watched after that. */
+  const handed = new Map<string, Item>()
+  const once = async (id: string) => { const i = handed.get(id); handed.delete(id); return i ?? alone(id) }
+  let forget = 0
+  const forgetLater = () => { clearTimeout(forget); forget = window.setTimeout(() => { lately.clear(); handed.clear() }, SAME_MS) }
+  const known = async (id: string) => {
+    forgetLater()
+    if (!lately.has(id)) {
+      const i = await alone(id), crew = (type: string) => (i?.People ?? []).filter((x) => x.Type === type).slice(0, 5)
+      lately.set(id, i && { ...i, People: [...crew('Director'), ...crew('Actor')] })
+    }
+    return lately.get(id)
+  }
+  /** What comes before the TMDB number in an id. Null for a server that takes no notice of provider ids and has no such order. */
+  const numbered: Numbered = allNumbered()[s.server] ?? {}
+  const isBlind = () => numbered.Movie !== undefined || numbered.Series !== undefined
+  const obeys = new Set<Kind>()
+  let oneByOne = isBlind()
+  const learn = (type: Kind, head?: string | null) => {
+    if (head === undefined) delete numbered[type]; else numbered[type] = head
+    oneByOne ||= isBlind()
+    const stays = Object.fromEntries(Object.entries(numbered).filter(([, v]) => v !== null))
+    try { localStorage.setItem(NUMBERED_KEY, JSON.stringify({ ...allNumbered(), [s.server]: Object.keys(stays).length ? stays : undefined })) } catch { /* Full. It is learned again next time. */ }
+  }
+  /** Learns from an answer whether the server took notice of what it was asked for. */
+  const judge = (type: Kind, wanted: ProviderIds[], found: Item[]) => {
+    const has = (k: 'imdb' | 'tmdb') => new Set(wanted.flatMap((w) => w[k] ?? [])), imdb = has('imdb'), tmdb = has('tmdb')
+    const of = found.map((i) => ({ i, p: idsOf(i) })), strangers = of.filter(({ p }) => !imdb.has(p.imdb ?? '') && !tmdb.has(p.tmdb ?? '')).length
+    if (strangers < STRANGERS || strangers <= found.length / 2) { if (found.length > strangers) obeys.add(type); return }
+    const heads = new Set(of.flatMap(({ i, p }) => (p.tmdb ? [i.Id.endsWith(p.tmdb) ? i.Id.slice(0, -p.tmdb.length) : null] : [])))
+    learn(type, heads.size === 1 ? [...heads][0] : null)
+  }
+  const findAlone = async (type: Kind, wanted: (ProviderIds & { name?: string })[], parentId?: string) => {
+    const head = numbered[type], all = wanted.filter((w) => w.tmdb)
+    if (typeof head !== 'string') return []
+    const fits = (w: ProviderIds) => (i?: Item) => i?.Type === type && idsOf(i).tmdb === w.tmdb
+    // Nothing in a title tells which library it is in. A search inside of one does.
+    if (parentId) return each(all.filter((w) => w.name).slice(0, MOST_IN_LIBRARY), async (w) => {
+      const i = (await items(call(`${U}/Items${q({ ParentId: parentId, SearchTerm: w.name, IncludeItemTypes: type, Recursive: true, Limit: 10, Fields: CARD_FIELDS })}`))).find(fits(w))
+      if (i) { handed.set(i.Id, i); forgetLater() }
+      return i
+    }, ENOUGH_IN_LIBRARY, HOPELESS)
+    const some = all.slice(0, MOST_SINGLES), found = await each(some, async (w) => { const i = await known(head + w.tmdb); return fits(w)(i) ? i : undefined })
+    if (!found.length && some.length >= NONE_OF) learn(type)
+    return found
+  }
 
   return {
     views: () => items(call(`${U}/Views`)),
@@ -118,12 +195,19 @@ export function createEmby(s: Session, onExpired: () => void, left: AbortSignal)
       const next = titles(call(`/Shows/NextUp${q({ UserId: s.userId, SeriesId: seriesId, Limit: seriesId ? 1 : 20, Fields: CARD_FIELDS })}`))
       if (seriesId) return next
       const last = items(call(`${U}/Items${q({ IncludeItemTypes: 'Episode', Recursive: true, IsPlayed: true, SortBy: 'DatePlayed', SortOrder: 'Descending', Limit: 60 })}`)).catch(() => [])
-      const at = new Map<string, string>()
-      for (const e of await last) if (e.SeriesId && e.UserData?.LastPlayedDate && !at.has(e.SeriesId)) at.set(e.SeriesId, e.UserData.LastPlayedDate)
-      return (await next).map((i) => ({ ...i, UserData: { ...i.UserData, LastPlayedDate: at.get(i.SeriesId ?? '') } }))
+      const at = new Map<string, string>(), [shows, seen] = await Promise.all([next, last])
+      for (const e of seen) if (e.SeriesId && e.UserData?.LastPlayedDate && !at.has(e.SeriesId)) at.set(e.SeriesId, e.UserData.LastPlayedDate)
+      return shows.map((i) => ({ ...i, UserData: { ...i.UserData, LastPlayedDate: at.get(i.SeriesId ?? '') } }))
     },
     added: (type) => items(call(`${U}/Items${q({ IncludeItemTypes: type, Recursive: true, SortBy: 'DateCreated,SortName', SortOrder: 'Descending', Limit: 50, Fields: `${LIGHT_FIELDS},DateCreated` })}`)),
-    library: (l: LibraryQuery) => call(`${U}/Items${q({ ParentId: l.parentId, Filters: l.favorites ? 'IsFavorite' : undefined, IncludeItemTypes: l.types, Recursive: true, StartIndex: l.start, Limit: l.limit, SortBy: l.sortBy, SortOrder: l.sortOrder, Fields: CARD_FIELDS })}`),
+    library: async (l: LibraryQuery) => {
+      const ask = (types: string, start = l.start, limit = l.limit) => call<ItemPage>(`${U}/Items${q({ ParentId: l.parentId, Filters: l.favorites ? 'IsFavorite' : undefined, IncludeItemTypes: types, Recursive: true, StartIndex: start, Limit: limit, SortBy: l.sortBy, SortOrder: l.sortOrder, Fields: CARD_FIELDS })}`)
+      const r = await ask(l.types), types = l.types.split(',')
+      // A server of this sort finds the favorites of one kind only.
+      if (!l.favorites || r.TotalRecordCount || types.length < 2 || !isBlind()) return r
+      const of = await Promise.all(types.map((x) => ask(x, 0, l.start + l.limit)))
+      return { Items: of.flatMap((x) => x.Items).slice(l.start, l.start + l.limit), TotalRecordCount: of.reduce((n, x) => n + x.TotalRecordCount, 0) }
+    },
     byIds: async (ids) => { const by = new Map((await withIds(ids, CARD_FIELDS)).map((i) => [i.Id, i])); return ids.flatMap((id) => by.get(id) ?? []) },
     search: (term) => titles(call(`${U}/Items${q({ SearchTerm: term, IncludeItemTypes: 'Movie,Series,Episode', Recursive: true, Limit: 40, Fields: CARD_FIELDS })}`)),
     item: (id) => call(`${U}/Items/${id}`),
@@ -138,14 +222,24 @@ export function createEmby(s: Session, onExpired: () => void, left: AbortSignal)
       const found = await withIds(shows, CARD_FIELDS)
       return merge(shows.flatMap((id) => found.find((i) => i.Id === id) ?? []))
     },
-    find: (type, wanted, parentId) => inBatches(wanted, (some) => {
-      const ids = some.flatMap((w) => [w.imdb && `imdb.${w.imdb}`, w.tmdb && `tmdb.${w.tmdb}`].filter(Boolean))
-      return items(call(`${U}/Items${q({ ParentId: parentId, AnyProviderIdEquals: ids.join(','), IncludeItemTypes: type, Recursive: true, Limit: 400, Fields: LIGHT_FIELDS })}`))
-    }),
-    details: (type, ids) => withIds(ids, `${CARD_FIELDS},People,${type === 'Movie' ? 'MediaSources' : 'RecursiveItemCount'}`),
+    find: async (type, wanted, parentId) => {
+      const ask = (some: ProviderIds[]) => {
+        const ids = some.flatMap((w) => [w.imdb && `imdb.${w.imdb}`, w.tmdb && `tmdb.${w.tmdb}`].filter(Boolean))
+        return items(call(`${U}/Items${q({ ParentId: parentId, AnyProviderIdEquals: ids.join(','), IncludeItemTypes: type, Recursive: true, Limit: 400, Fields: LIGHT_FIELDS })}`))
+      }
+      if (numbered[type] !== undefined) return findAlone(type, wanted, parentId)
+      if (obeys.has(type) || !wanted.length) return inBatches(wanted, ask)
+      // The first answer tells whether the rest is worth asking.
+      const some = wanted.slice(0, BATCH), first = await ask(some)
+      judge(type, some, first)
+      return numbered[type] !== undefined ? findAlone(type, wanted, parentId) : [...first, ...await inBatches(wanted.slice(BATCH), ask)]
+    },
+    details: (type, ids) => withIds(ids, `${CARD_FIELDS},People,${type === 'Movie' ? 'MediaSources' : 'RecursiveItemCount'}`, known),
     versions: async (item) => {
-      const id = providerId(item)
-      const found = id ? (await items(call(`${U}/Items${q({ AnyProviderIdEquals: id, IncludeItemTypes: item.Type, Recursive: true, Limit: 12, Fields: 'ProviderIds,MediaSources,ProductionYear' })}`))).filter((i) => identity(i) === identity(item)) : []
+      const id = isBlind() ? undefined : providerId(item)
+      const all = id ? await items(call(`${U}/Items${q({ AnyProviderIdEquals: id, IncludeItemTypes: item.Type, Recursive: true, Limit: 12, Fields: 'ProviderIds,MediaSources,ProductionYear' })}`)) : []
+      if (item.Type === 'Movie' || item.Type === 'Series') judge(item.Type, [idsOf(item)], all)
+      const found = all.filter((i) => identity(i) === identity(item))
       const copies = found.some((i) => i.Id === item.Id) ? found : [item, ...found]
       if (item.Type !== 'Series') return copies.flatMap((i): Version[] => (i.MediaSources ?? []).map((source) => ({ key: `${i.Id}:${source.Id}`, item: i, source })))
       if (copies.length < 2) return [{ key: item.Id, item }]
